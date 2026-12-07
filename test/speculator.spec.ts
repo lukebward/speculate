@@ -529,6 +529,42 @@ describe('prompt', () => {
     h.spec.observe(S, 'get_pull_request', PR_ARGS, h.outcome(text({})), h.io);
     expect(h.spec.prompt('what is a pull request?', '/w', h.io)).toBe(0);
   });
+
+  it('matches a GitHub PR or issue URL embedded in a natural prompt, and declines ambiguous ones', async () => {
+    const h = harness();
+    h.spec.observe(S, 'get_pull_request', { owner: 'x', repo: 'y', pull_number: 1 }, h.outcome(text({})), h.io);
+    h.spec.observe(S, 'get_issue', { owner: 'x', repo: 'y', issue_number: 1 }, h.outcome(text({})), h.io);
+    await settle();
+    h.io.calls.length = 0;
+
+    expect(h.spec.prompt('Can you review https://github.com/acme/api/pull/9 and check for races?', '/w', h.io)).toBe(1);
+    await settle();
+    expect(h.io.calls.at(-1)).toMatchObject({
+      server: S,
+      tool: 'get_pull_request',
+      args: { owner: 'acme', repo: 'api', pull_number: 9 },
+    });
+
+    h.io.calls.length = 0;
+    expect(h.spec.prompt('Summarize https://github.com/acme/api/issues/42 and propose a fix.', '/w', h.io)).toBe(1);
+    await settle();
+    expect(h.io.calls.at(-1)).toMatchObject({
+      server: S,
+      tool: 'get_issue',
+      args: { owner: 'acme', repo: 'api', issue_number: 42 },
+    });
+
+    // Multiple URLs, sub-resource paths, and fenced code blocks are declined.
+    expect(
+      h.spec.prompt(
+        'Compare https://github.com/acme/api/pull/7 and https://github.com/acme/api/pull/8',
+        '/w',
+        h.io,
+      ),
+    ).toBe(0);
+    expect(h.spec.prompt('Look at https://github.com/acme/api/pull/7/commits', '/w', h.io)).toBe(0);
+    expect(h.spec.prompt('See:\n```\nhttps://github.com/acme/api/issues/42\n```', '/w', h.io)).toBe(0);
+  });
 });
 
 // --- sessionStart ----------------------------------------------------------------

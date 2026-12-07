@@ -597,8 +597,17 @@ export class Speculator {
     return delta;
   }
 
-  stats(): StatsReport & { cache: { ready: number; inFlight: number }; halted: string | null } {
-    return { ...this.metrics.statsSnapshot(), cache: this.cache.size(), halted: this.haltReason };
+  stats(): StatsReport & {
+    cache: { ready: number; inFlight: number };
+    halted: string | null;
+    permissionBlockedTools: string[];
+  } {
+    return {
+      ...this.metrics.statsSnapshot(),
+      cache: this.cache.size(),
+      halted: this.haltReason,
+      permissionBlockedTools: this.metrics.permissionBlockedTools(),
+    };
   }
 }
 

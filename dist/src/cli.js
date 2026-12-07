@@ -106,6 +106,7 @@ function install() {
     '',
     'Speculate is installed for every Claude Code session. In a running session,',
     'run /reload-plugins to start it there. /speculate shows what it saved.',
+    'Tip: allow your read-only MCP tools in /permissions so Speculate can prefetch them.',
     source === PACKAGE_ROOT
       ? 'It runs from this npm package: `npm update -g speculate-mcp` updates it.'
       : '',

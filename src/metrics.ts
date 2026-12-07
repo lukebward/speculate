@@ -145,6 +145,7 @@ export class Metrics {
   private nearMisses = 0;
   private nearMissDistanceOne = 0;
   private readonly suppressedByReason = new Map<string, number>();
+  private readonly permissionBlocked = new Set<string>();
 
   /**
    * Freshness of what was actually served (§6.2/§9). Better prediction
@@ -251,6 +252,7 @@ export class Metrics {
         this.speculativeCalls++;
         this.server(event.server).speculativeCalls++;
         this.tool(event.server, event.tool).speculativeCalls++;
+        this.permissionBlocked.delete(`mcp__${event.server}__${event.tool}`);
         if (event.ruleId !== undefined) {
           this.rule(event.ruleId).speculated++;
           this.feedbackMutations++;
@@ -351,6 +353,9 @@ export class Metrics {
         if (event.reason === 'feedback' && event.ruleId !== undefined) {
           this.rule(event.ruleId).suppressedByFeedback++;
         }
+        if (event.reason === 'host-permission' && this.permissionBlocked.size < 16) {
+          this.permissionBlocked.add(`mcp__${event.server}__${event.tool}`);
+        }
         const reason = event.reason ?? 'unknown';
         this.suppressedByReason.set(reason, (this.suppressedByReason.get(reason) ?? 0) + 1);
         break;
@@ -379,6 +384,11 @@ export class Metrics {
       wasted: (r?.wasted ?? 0) + (p?.wasted ?? 0) * factor,
       speculated: (r?.speculated ?? 0) + (p?.speculated ?? 0) * factor,
     };
+  }
+
+  /** Session-local tools predicted but blocked by host permission prompts (never persisted). */
+  permissionBlockedTools(): string[] {
+    return [...this.permissionBlocked].sort();
   }
 
   statsSnapshot(): StatsReport {

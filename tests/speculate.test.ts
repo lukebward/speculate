@@ -318,3 +318,17 @@ test('/speculate reports, and /speculate forget clears what was learned', { time
   const after = await $.command.run({ command: 'speculate' } as never)
   expect(after.text).toContain('Known MCP tools: 0')
 })
+
+test('/speculate tells the user which tools need /permissions when predictions are blocked', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, allow } = world(on)
+  await startSession($, clock)
+  await learnChain($, clock)
+  allow.delete('mcp__gh__get_issue')
+  await call($, clock, 'mcp__gh__list_issues', LIST)
+  await clock.advance(2_000)
+
+  const report = await $.command.run({ command: 'speculate' } as never)
+  expect(report.text).toContain('needs permission approval')
+  expect(report.text).toContain('mcp__gh__get_issue')
+  expect(report.text).toContain('/permissions')
+})

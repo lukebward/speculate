@@ -10,9 +10,37 @@ import type { StatsReport } from './types.js';
 
 /** The `halted` reason a host that skips the mod's PreToolUse hook leads to. */
 const HOOK_SKIPPED = 'pre-tool-use-skipped';
+const MAX_SHOWN_BLOCKED_TOOLS = 5;
+
+const REASON_LABELS: Record<string, string> = {
+  'host-permission': 'needs permission approval',
+  'policy:not-read-only': 'not read-only',
+  'policy:unknown': 'tool not seen yet',
+  'policy:not-servable': 'result format not servable',
+  'policy:tool-hooks': 'watched by PostToolUse hook',
+  'policy:suspended:auth': 'paused after auth error',
+  'policy:suspended:tool-unavailable': 'tool unavailable',
+  'low-utility': 'too fast to be worth prefetching',
+  dedup: 'already prefetched',
+  'already-called': 'already called by model',
+  feedback: 'muted by low hit rate',
+  'per-trigger-cap': 'per-call prefetch limit',
+  'superseded-next-call': 'superseded by next call',
+  'cache-invalidation': 'cleared by a write',
+  'budget:per-minute': 'rate limit reached',
+  'budget:stdio-busy': 'server busy',
+  'budget:concurrency': 'server busy',
+  'queue-expired': 'queue expired',
+  'queue-full': 'queue full',
+  'session-end': 'session ended',
+};
 
 export function formatReport(
-  session: StatsReport & { cache: { ready: number; inFlight: number }; halted?: string | null },
+  session: StatsReport & {
+    cache: { ready: number; inFlight: number };
+    halted?: string | null;
+    permissionBlockedTools?: readonly string[];
+  },
   totals: unknown,
   tools: ToolFacts,
 ): string {
@@ -21,8 +49,22 @@ export function formatReport(
     Object.entries(byTool).map(([tool, fact]) => ({ server, tool, fact })),
   );
   const reads = known.filter(({ fact }) => fact.readOnly && fact.servable);
+  const served = session.hits + session.joins;
+  const lifetimeServed = lifetime ? lifetime.hits + lifetime.joins : 0;
+  const blocked = (session.permissionBlockedTools ?? []).filter((name) => name.length > 0);
+  const permissionBlocks = session.suppressed['host-permission'] ?? 0;
 
-  const lines = ['Speculate'];
+  const status = session.halted
+    ? 'off for this session'
+    : (blocked.length > 0 || (session.permissionBlockedTools === undefined && permissionBlocks > 0)) &&
+        served === 0 &&
+        session.speculativeCalls === 0
+      ? 'waiting on permissions'
+      : known.length === 0 || (session.speculativeCalls === 0 && lifetimeServed === 0)
+        ? 'learning'
+        : 'active';
+
+  const lines = [`Speculate — ${status}`];
   if (session.halted) {
     lines.push(
       '',
@@ -34,19 +76,18 @@ export function formatReport(
   lines.push(
     '',
     'This session',
-    `  Served from prefetch: ${session.hits + session.joins} (${session.hits} ready, ${session.joins} in flight)`,
+    `  Served from prefetch: ${served} (${session.hits} ready, ${session.joins} in flight)`,
     `  Real MCP calls: ${session.realCalls}`,
     `  Prefetches started: ${session.speculativeCalls}, wasted: ${session.wasted}`,
     `  Estimated time saved: ${duration(session.estimatedSavedMs)} (net of waits behind prefetches: ${signed(session.netEstimatedSavedMs)})`,
     `  Next-call recall: ${percent(session.predictionQuality.recallAt1)} at 1, ${percent(session.predictionQuality.recallAt3)} at 3`,
   );
   if (lifetime) {
-    const served = lifetime.hits + lifetime.joins;
     lines.push(
       '',
       'All sessions',
-      `  Served from prefetch: ${served}`,
-      `  Prefetches started: ${lifetime.speculativeCalls}, wasted: ${lifetime.wasted}${served > 0 ? ` (${(lifetime.wasted / served).toFixed(2)} per served call)` : ''}`,
+      `  Served from prefetch: ${lifetimeServed}`,
+      `  Prefetches started: ${lifetime.speculativeCalls}, wasted: ${lifetime.wasted}${lifetimeServed > 0 ? ` (${(lifetime.wasted / lifetimeServed).toFixed(2)} per served call)` : ''}`,
       `  Estimated time saved: ${duration(lifetime.estimatedSavedMs)} (net: ${signed(lifetime.estimatedSavedMs - lifetime.estimatedAddedWaitMs)})`,
     );
   }
@@ -56,12 +97,48 @@ export function formatReport(
   );
   const suppressed = Object.entries(session.suppressed).sort((a, b) => b[1] - a[1]).slice(0, 5);
   if (suppressed.length > 0) {
-    lines.push(`  Most common reasons a prediction was not started: ${suppressed.map(([reason, n]) => `${escape(reason)} (${n})`).join(', ')}`);
+    lines.push(`  Skipped predictions: ${suppressed.map(([reason, n]) => `${labelReason(reason)} (${n})`).join(', ')}`);
   }
-  if (known.length === 0) {
-    lines.push('', 'Nothing learned yet. Speculate learns from the MCP calls Claude Code makes, and only prefetches tools that ran read-only and that your permission settings already allow without asking.');
+
+  if (!session.halted) {
+    if (blocked.length > 0) {
+      const shown = blocked.slice(0, MAX_SHOWN_BLOCKED_TOOLS).map((name) => `  ${escape(name)}`);
+      if (blocked.length > MAX_SHOWN_BLOCKED_TOOLS) {
+        shown.push(`  ...and ${blocked.length - MAX_SHOWN_BLOCKED_TOOLS} more`);
+      }
+      lines.push(
+        '',
+        'Action needed: Speculate predicted read-only calls that currently prompt for permission:',
+        ...shown,
+        'Allow them in /permissions so Speculate can prefetch them automatically.',
+      );
+    } else if (session.permissionBlockedTools === undefined && permissionBlocks > 0) {
+      lines.push(
+        '',
+        'Action needed: Speculate skipped predictions because Claude Code would ask for permission. Allow your read-only MCP tools in /permissions so Speculate can prefetch them.',
+      );
+    } else if (known.length === 0) {
+      lines.push(
+        '',
+        'Nothing learned yet. Use any MCP server as normal — Speculate learns read-only call patterns automatically and prefetches tools allowed in /permissions.',
+      );
+    } else if (reads.length === 0) {
+      lines.push(
+        '',
+        'No prefetchable read-only MCP tools seen yet. Speculate only prefetches tools whose server marks them read-only.',
+      );
+    } else if (session.speculativeCalls === 0 && lifetimeServed === 0) {
+      lines.push(
+        '',
+        'Learning call patterns from this session. Prefetching starts once a read pattern repeats for tools allowed without prompting in /permissions.',
+      );
+    }
   }
   return lines.join('\n');
+}
+
+function labelReason(reason: string): string {
+  return REASON_LABELS[reason] ?? escape(reason);
 }
 
 function usage(raw: unknown): UsageCounters | null {

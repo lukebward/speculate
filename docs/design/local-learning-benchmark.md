@@ -7,19 +7,26 @@ snapshots of those versions, not measurements of the current release.
 
 ## Maintained instruments
 
-| Command | What it measures | Limits |
-| --- | --- | --- |
-| `npm run bench` (alias: `bench:repeated`) | Full MCP proxy tool wait on changing repeated workflows, with separate persisted learning per arm | Authored fixtures with injected upstream latency; no claim about ordinary traffic or hosted-service latency |
-| `npm run eval` | Generic offline replay prediction recall and adversarial floor | No real proxy timing or whole-task speedup |
-| `npm run bench:remote` | Alternating off/on sessions against actual hosted MCP servers | Network and service noise; repeats an identical script; requires explicit live opt-in |
-| Real filesystem and Git E2Es | Full proxy sessions with actual local operations | Disposable fixtures; inexpensive local reads may cost more to prefetch than they save |
-| `npm run bench:mock` | Historical GitHub-rule mechanics example with injected delay | Explicit domain rules and disabled persistence; does not qualify the general learner |
+In v1.0+, Speculate runs as a Claude Code mod rather than an external MCP proxy,
+so the proxy-era benchmark harnesses (`npm run bench`, `npm run bench:remote`,
+`npm run bench:mock`, and the real filesystem/Git proxy E2Es) were removed with
+the proxy. Their methodology and historical results are preserved below as
+records of those releases.
+
+| Command | Status in v1.0+ | What it measures | Limits |
+| --- | --- | --- | --- |
+| `npm run eval` | **Active** | Generic offline replay prediction recall and adversarial floor | No real tool timing or whole-task speedup |
+| `npm run test:mod` | **Active** | End-to-end mod behavior inside Claude Code's plugin test kit (`claude plugin test .`) | Simulated clock and mock MCP fixtures |
+| `npm run bench` (alias: `bench:repeated`) | Historical (0.x proxy) | Full MCP proxy tool wait on changing repeated workflows, with separate persisted learning per arm | Authored fixtures with injected upstream latency; no claim about ordinary traffic or hosted-service latency |
+| `npm run bench:remote` | Historical (0.x proxy) | Alternating off/on sessions against actual hosted MCP servers | Network and service noise; repeats an identical script; requires explicit live opt-in |
+| Real filesystem and Git E2Es | Historical (0.x proxy) | Full proxy sessions with actual local operations | Disposable fixtures; inexpensive local reads may cost more to prefetch than they save |
+| `npm run bench:mock` | Historical (0.x proxy) | Historical GitHub-rule mechanics example with injected delay | Explicit domain rules and disabled persistence; does not qualify the general learner |
 
 The unused daily-workflow generator had no runner and was removed in v0.20,
-along with its unused comparison API. The repeated-workflow harness and its
-paired accounting remain maintained.
+along with its unused comparison API. The historical repeated-workflow harness
+methodology is preserved below to document how the 0.x results were produced.
 
-## Repeated workflows
+## Historical 0.x proxy harnesses: Repeated workflows
 
 Build before running; the driver invokes `dist/src/cli.js` from each target.
 The default command compares this checkout with speculation off and on. It uses

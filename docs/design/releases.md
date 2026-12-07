@@ -746,5 +746,15 @@ On `main`, not yet tagged or published. Reasons and limits are in
   behind that rule no longer depends on the clock.
 - The release workflow now runs the mod's own tests before publishing, and CI
   also runs them against the latest Claude Code without blocking on it.
+- `/speculate` now shows a live status headline (`active`, `learning`,
+  `waiting on permissions`, or `off for this session`), plain-English reasons
+  for skipped predictions, and lists the exact read-only MCP tools waiting on
+  `/permissions` approval.
+- Prompt-intent matching now handles single GitHub PR and issue URLs embedded
+  in natural prompts while declining ambiguous multi-URL, sub-resource, or
+  fenced-code prompts.
+- Added `.claude-plugin/icon.png` so `claude plugin validate .` passes cleanly
+  for plugin directory submission, and simplified README/docs around the
+  one-command CLI install.
 
 No new measurement accompanies these changes.

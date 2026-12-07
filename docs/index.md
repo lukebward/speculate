@@ -1,12 +1,12 @@
 # Speculate
 
-**Speculative prefetching for Claude Code.** Speculate is a Claude Code mod that
-learns which read-only MCP calls tend to come next, starts them while the model
-is still thinking, and answers the model's call from that result when it asks
-for exactly the same thing.
+**Cut the time Claude Code spends waiting on MCP tools.** Speculate is a
+zero-config Claude Code mod that learns which read-only MCP calls tend to come
+next, starts them while Claude is still thinking, and answers the model's call
+immediately when it asks for the exact same thing.
 
-```
-/plugin install speculate --marketplace lukebward/speculate
+```bash
+claude plugin install speculate --marketplace lukebward/speculate
 ```
 
 !!! quote "On how this was built"
@@ -21,7 +21,7 @@ for exactly the same thing.
 
     ---
 
-    Install, check that it helps, and upgrade from the old npm package.
+    One-command install, `/permissions` tip, verify it's helping, uninstall.
 
     [:octicons-arrow-right-24: Install](getting-started.md)
 
@@ -29,8 +29,8 @@ for exactly the same thing.
 
     ---
 
-    `/speculate` reports what was served and wasted; `/speculate forget`
-    clears what was learned.
+    `/speculate` shows live status, time saved, waste, and blocked tools;
+    `/speculate forget` clears what was learned.
 
     [:octicons-arrow-right-24: Commands](commands.md)
 
@@ -38,7 +38,7 @@ for exactly the same thing.
 
     ---
 
-    Which calls can be prefetched, how permission and hooks stay in charge, and
+    Which calls can be prefetched, how permissions and hooks stay in charge, and
     what is kept on disk.
 
     [:octicons-arrow-right-24: Safety model](safety.md)
@@ -60,12 +60,14 @@ for exactly the same thing.
   connections, with its credentials. No server configuration is wrapped or
   rewritten.
 - **Learns from real calls.** Transitions between reads, a session's usual
-  opening reads, and prompts that name a read outright.
+  opening reads, and prompts referencing a GitHub PR/issue URL or directory
+  listing.
 - **Prefetches only what you already allow.** A tool must have run read-only,
-  and your permission settings must already allow the exact call.
+  and your permission settings must already allow the exact call without
+  prompting.
 - **Answers exact matches only, after your hooks.** A served call still runs
-  through your PreToolUse hooks. A miss, a write, or any call your hooks object
-  to runs exactly as it would have.
+  through your `PreToolUse` hooks. A miss, a write, or any call your hooks
+  object to runs exactly as it would have.
 
 ## Non-goals
 
