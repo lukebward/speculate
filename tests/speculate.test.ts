@@ -52,6 +52,7 @@ interface WorldOptions {
   allow?: readonly string[]
   store?: Record<string, unknown>
   settings?: Record<string, unknown>
+  stringResult?: boolean
 }
 
 /** Tools a PreToolUse settings hook denies; a test adds to it mid-session. */
@@ -97,9 +98,10 @@ function world(on: On, options: WorldOptions = {}) {
     if (!fixture) return next(e)
     upstream.push({ tool, args, by })
     const content = await run(tool, args)
+    const result = options.stringResult ? content[0]!.text : content
     return (fixture.readOnly
-      ? { result: content, text: content[0]!.text, isReadOnly: true }
-      : { result: content, text: content[0]!.text }) as never
+      ? { result, text: content[0]!.text, isReadOnly: true }
+      : { result, text: content[0]!.text }) as never
   })
   on('mcp.call', async ($, e) => {
     const tool = `mcp__${e.server}__${e.tool}`
@@ -331,4 +333,21 @@ test('/speculate tells the user which tools need /permissions when predictions a
   expect(report.text).toContain('needs permission approval')
   expect(report.text).toContain('mcp__gh__get_issue')
   expect(report.text).toContain('/permissions')
+})
+
+test('marks string-result MCP reads as servable and serves them from prefetch', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, upstream } = world(on, { stringResult: true })
+  await startSession($, clock)
+  await call($, clock, 'mcp__gh__get_pull_request', { owner: 'acme', repo: 'api', pull_number: 3 })
+
+  upstream.length = 0
+  const submitted = $.prompt.submit({ text: 'Review https://github.com/acme/api/pull/7 please' } as never)
+  await clock.advance(1_000)
+  await submitted
+  expect(upstream).toEqual([
+    { tool: 'mcp__gh__get_pull_request', args: { owner: 'acme', repo: 'api', pull_number: 7 }, by: 'plugin' },
+  ])
+  const got = await call($, clock, 'mcp__gh__get_pull_request', { owner: 'acme', repo: 'api', pull_number: 7 })
+  expect(JSON.parse(got.text).title).toBe('PR 7')
+  expect(upstream.filter(u => u.by === 'model')).toEqual([])
 })

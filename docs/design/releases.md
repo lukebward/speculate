@@ -758,3 +758,19 @@ Reasons and limits for the safety and join changes are in
   one-command CLI install.
 
 No new measurement accompanies these changes.
+
+## v1.1.1 (2026-12-07)
+
+- **Fixed string-result HTTP MCP eligibility (`hooks/register.ts`).** In Claude
+  Code, many live HTTP MCP servers (including GitHub Hosted MCP, Microsoft
+  Learn, OpenAI Developer Docs, and Nuxt Docs) return `tool.call` results as a
+  plain `string` rather than a content-block array. `hooks/register.ts`
+  previously required `Array.isArray(ran.result)`, silently marking those
+  read-only tools non-servable. String results are now recognized as servable
+  and normalized cleanly for learning and serving, with regression coverage in
+  `tests/speculate.test.ts` (12 mod tests).
+- **Live third-party MCP benchmarks and demo GIF.** Added `docs/assets/demo.gif`
+  and paired OFF/ON measurements in `README.md` and
+  [Benchmark methodology and results](local-learning-benchmark.md) across four
+  live hosted MCP servers (GitHub Hosted MCP, Microsoft Learn, OpenAI Developer
+  Docs, and Nuxt Docs) inside Claude Code `2.1.337`.

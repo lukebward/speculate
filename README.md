@@ -8,14 +8,7 @@
 
 Speculate is a zero-config Claude Code mod that learns which read-only MCP calls tend to follow which, prefetches the likely next read while Claude is still thinking, and returns the exact result immediately when Claude asks for it.
 
-```text
-Without Speculate
-  think ──► list_issues (600ms) ──► think ──► get_issue #42 (600ms) ──► answer
-
-With Speculate
-  think ──► list_issues (600ms) ──► think ────────────────────────────► answer
-                                    └── prefetch get_issue #42 ──► instant hit
-```
+![Speculate side-by-side demo on GitHub Hosted MCP and live third-party MCP benchmarks](docs/assets/demo.gif)
 
 No proxy. No wrapped server configs. No extra credentials. Speculate runs inside Claude Code over your existing MCP connections and leaves every other call untouched.
 
@@ -29,7 +22,7 @@ claude plugin install speculate --marketplace lukebward/speculate
 
 Then just use Claude Code normally (run `/reload-plugins` in any session already open).
 
-> **Important:** Speculate only prefetches read-only MCP tools that Claude Code can run **without prompting**. Allow your read-only MCP tools in `/permissions` (for example `mcp__github__get_issue`), then run `/speculate` anytime to see time saved, waste, and whether any predicted tools are waiting on permissions.
+> **Important:** Speculate only prefetches read-only MCP tools that Claude Code can run **without prompting**. Allow your read-only MCP tools in `/permissions` (for example `mcp__github__issue_read`), then run `/speculate` anytime to see time saved, waste, and whether any predicted tools are waiting on permissions.
 
 <details>
 <summary>Other install options (in-session, npm, local checkout, upgrading from 0.x)</summary>
@@ -57,13 +50,25 @@ claude --plugin-dir ./speculate
 
 </details>
 
+## Live benchmarks on real third-party MCP servers
+
+Paired alternating OFF vs ON sessions in real Claude Code (`2.1.337`) against four live hosted MCP servers — three requiring **no login** (`Microsoft Learn`, `OpenAI Developer Docs`, `Nuxt Docs`) plus `GitHub Hosted MCP`. Each workflow warmed on 1–3 prior sessions and was then measured on 3 held-out prompts/queries/repos:
+
+| Hosted MCP server | Auth | Workflow | Target call wait (OFF → ON) | Reduction | Held-out served / wasted |
+| --- | --- | --- | ---: | ---: | ---: |
+| **GitHub Hosted MCP** (`api.githubcopilot.com/mcp`) | token | Prompt URL → `issue_read` | 1,486 ms → **8.7 ms** | **-99%** | 3 / 0 |
+| **GitHub Hosted MCP** (`api.githubcopilot.com/mcp`) | token | `list_issues` → `issue_read` | 1,376 ms → **410 ms** *(join)* | **-70%** | 3 / 0 |
+| **Microsoft Learn** (`learn.microsoft.com/api/mcp`) | none | `docs_search` → `docs_fetch` | 281 ms → **10.0 ms** | **-96%** | 3 / 0 |
+| **OpenAI Developer Docs** (`developers.openai.com/mcp`) | none | `search_docs` → `fetch_doc` | 96 ms → **8.9 ms** | **-91%** | 2 / 1 |
+| **Nuxt Docs** (`nuxt.com/mcp`) | none | `list-blog-posts` → `get-blog-post` | 75 ms → **8.5 ms** *(157 → 17.7 ms total)* | **-89%** | 6 / 0 |
+
+*Medians of 3 alternating OFF/ON held-out runs per workflow (`v1.1.1`, 2026-12-07). These are predictable multi-step read workflows; real savings depend on upstream latency and workflow repetition. In offline replay (`npm run eval`, 1,470 pairs), the local learner achieves **85.9% recall@3** on workflow archetypes and **8.7%** on unpredictable adversarial traffic. See [benchmark methodology](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for full per-run data and limits.*
+
 ## How it works
 
-1. **Learns your MCP call patterns locally.** Every real MCP call runs normally. Speculate learns recurring transitions (like `list_issues` → `get_issue` using an ID from the list) and each session's usual opening reads.
+1. **Learns your MCP call patterns locally.** Every real MCP call runs normally. Speculate learns recurring transitions (like `list_issues` → `issue_read` or `docs_search` → `docs_fetch` deriving arguments from JSON results) and each session's usual opening reads.
 2. **Prefetches while Claude thinks.** As soon as a call returns — or the moment you submit a prompt with a GitHub PR/issue URL or directory listing — Speculate starts the likely read-only follow-up through Claude Code's own MCP connection.
 3. **Serves exact matches only.** When Claude asks for the exact same server, tool, and arguments, Speculate hands back the prefetched bytes immediately (or joins an in-flight call). Everything else runs normally.
-
-In offline replay across repeated multi-step MCP workflow archetypes (`npm run eval`, 1,470 pairs), the local transition learner achieves **85.9% recall@3** (and stays conservative at **8.7%** on unpredictable traffic). Real wall-clock savings depend on your MCP servers' latency and how repetitive your workflows are — run `/speculate` to see whether it is paying for itself on your workload.
 
 ## Check if it's helping
 

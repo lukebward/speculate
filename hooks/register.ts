@@ -197,7 +197,7 @@ export const register: Register = on => {
       : {
           result: toToolResult(ran.result, ran.text, ran.isError === true),
           isReadOnly: ran.isReadOnly === true,
-          servable: Array.isArray(ran.result) && ran.isError !== true,
+          servable: (Array.isArray(ran.result) || typeof ran.result === 'string') && ran.isError !== true,
           isError: ran.isError === true,
           latencyMs: endedAt - startedAt,
         }
@@ -232,6 +232,6 @@ function toToolResult(record: unknown, text: string | undefined, isError: boolea
   const content = Array.isArray(record)
     ? record.filter((block): block is ToolResult['content'][number] =>
         block !== null && typeof block === 'object' && typeof (block as { type?: unknown }).type === 'string')
-    : [{ type: 'text', text: text ?? '' }]
+    : [{ type: 'text', text: typeof record === 'string' ? record : (text ?? '') }]
   return { content, isError }
 }

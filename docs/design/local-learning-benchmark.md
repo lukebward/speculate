@@ -5,6 +5,39 @@ Every result must identify its source revision, workload, latency conditions,
 training/held-out split, and accounting. Historical release results below are
 snapshots of those versions, not measurements of the current release.
 
+## Live hosted MCP measurements (v1.1.1, 2026-12-07)
+
+Measured inside Claude Code `2.1.337` (headless `--output-format stream-json`,
+Haiku model) against four live third-party hosted HTTP MCP servers: three
+requiring no credentials (`Microsoft Learn`, `OpenAI Developer Docs`, `Nuxt Docs`)
+and `GitHub Hosted MCP`.
+
+Each workflow ran 1–3 untimed warm-up sessions followed by 3 held-out paired
+sessions in alternating OFF/ON order (`OFF`/`ON`, `ON`/`OFF`, `OFF`/`ON`) on
+unseen queries, URLs, or repositories (except Nuxt's repeated opener + detail
+workflow). Tool wait was measured from the `tool_use` event to its matching
+`tool_result` event on stdout; served/wasted counts came from `/speculate`
+deltas across the 3 held-out sessions.
+
+| Hosted MCP server | Auth | Workflow | Target call wait (OFF → ON median) | Total MCP wait (OFF → ON median) | Held-out served / wasted |
+| --- | --- | --- | ---: | ---: | ---: |
+| **GitHub Hosted MCP** (`https://api.githubcopilot.com/mcp/`) | token | Prompt URL → `issue_read` (3 unseen issues) | 1,486 ms → **8.7 ms** (-99%) | 1,486 ms → **8.7 ms** | 3 / 0 |
+| **GitHub Hosted MCP** (`https://api.githubcopilot.com/mcp/`) | token | `list_issues` → `issue_read` (3 unseen repos) | 1,376 ms → **410 ms** (-70%, joins) | 2,318 ms → **1,305 ms** (-44%) | 3 / 0 |
+| **Microsoft Learn** (`https://learn.microsoft.com/api/mcp`) | none | `microsoft_docs_search` → `microsoft_docs_fetch` (3 unseen queries) | 281 ms → **10.0 ms** (-96%) | 904 ms → 1,013 ms\* | 3 / 0 |
+| **OpenAI Developer Docs** (`https://developers.openai.com/mcp`) | none | `search_openai_docs` → `fetch_openai_doc` (3 unseen queries) | 96 ms → **8.9 ms** (-91%) | 282 ms → **233 ms** (-17%) | 2 / 1 |
+| **Nuxt Docs** (`https://nuxt.com/mcp`) | none | `list-blog-posts` → `get-blog-post` (opener + follow-up) | 75 ms → **8.5 ms** (-89%) | 157 ms → **17.7 ms** (-89%) | 6 / 0 |
+
+\* On Microsoft Learn, upstream `microsoft_docs_search` latency varied widely
+across runs (407–1,005 ms) and held-out query 2 triggered a second fetch on
+both arms, so the 3-run total-wait median reflects upstream search jitter even
+though all 3 predicted `microsoft_docs_fetch` calls hit in 8.5–10.5 ms (vs
+210–353 ms OFF, 0 wasted).
+
+**Limits:** These are favorable, structured multi-step read workflows with
+small sample sizes (3 held-out pairs per server) subject to live network
+variance. They demonstrate real end-to-end serving against live third-party
+HTTP MCP servers, not a universal task-time speedup across arbitrary traffic.
+
 ## Maintained instruments
 
 In v1.0+, Speculate runs as a Claude Code mod rather than an external MCP proxy,

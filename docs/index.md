@@ -9,6 +9,8 @@ immediately when it asks for the exact same thing.
 claude plugin install speculate --marketplace lukebward/speculate
 ```
 
+![Speculate side-by-side demo on GitHub Hosted MCP and live third-party MCP benchmarks](assets/demo.gif)
+
 !!! quote "On how this was built"
 
     Built with heavy use of AI coding agents. Everything here is reviewed and
