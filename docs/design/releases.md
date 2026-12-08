@@ -727,9 +727,9 @@ A PreToolUse hook denying the tool stopped both the prefetch and the served
 answer. This is a mock with injected latency; it shows the mechanism, not a
 speedup on real servers.
 
-## Unreleased (after v1.0.0)
+## v1.1.0 (2026-12-07)
 
-On `main`, not yet tagged or published. Reasons and limits are in
+Reasons and limits for the safety and join changes are in
 [§13.30](implementation-notes.md#1330-what-the-mod-can-see-that-the-proxy-could-not-2026-11-15).
 
 - A built-in tool call that Claude Code does not report read-only (a shell
