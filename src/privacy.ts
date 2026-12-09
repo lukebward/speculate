@@ -9,6 +9,8 @@ export interface SanitizedLearnerState {
       templates: Array<Record<string, unknown> & { sources: Record<string, unknown>[] }>;
     }>;
     openers: Record<string, unknown>[];
+    /** Per-server session counts for the opener share gate (labels + counts only). */
+    openerSessions?: Record<string, number>;
   };
   removedSensitive: number;
   removedExpired: number;
@@ -300,5 +302,19 @@ export function sanitizeLearnerState(
       lastUpdated: stamp,
     });
   }
-  return { value: { transitions, openers }, removedSensitive, removedExpired, removedInvalid };
+  const openerSessions: Record<string, number> = {};
+  const rawSessions = root['openerSessions'];
+  if (record(rawSessions)) {
+    for (const [server, n] of Object.entries(rawSessions).slice(0, MAX_OPENERS)) {
+      if (!label(server) || !finite(n) || n < 0) { removedInvalid++; continue; }
+      if (guard.isSensitive(server)) { removedSensitive++; continue; }
+      openerSessions[server] = n;
+    }
+  }
+  return {
+    value: { transitions, openers, ...(Object.keys(openerSessions).length > 0 ? { openerSessions } : {}) },
+    removedSensitive,
+    removedExpired,
+    removedInvalid,
+  };
 }

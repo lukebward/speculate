@@ -495,15 +495,18 @@ function mergeFeedback(
 interface LearnerEnvelope {
   transitions: Record<string, unknown>[];
   openers?: Record<string, unknown>[];
+  openerSessions?: Record<string, number>;
 }
 
 function learnerEnvelope(value: unknown): LearnerEnvelope | null {
   if (value === null || typeof value !== 'object') return null;
   const root = value as { transitions?: unknown; openers?: unknown };
   if (!Array.isArray(root.transitions)) return null;
+  const sessions = (root as { openerSessions?: unknown }).openerSessions;
   return {
     transitions: root.transitions.filter(isRecord),
     ...(Array.isArray(root.openers) ? { openers: root.openers.filter(isRecord) } : {}),
+    ...(isRecord(sessions) ? { openerSessions: sessions as Record<string, number> } : {}),
   };
 }
 
@@ -524,7 +527,24 @@ function mergeLearner(a: unknown, b: unknown): unknown {
           ),
         }
       : {}),
+    ...(left.openerSessions || right.openerSessions
+      ? { openerSessions: mergeSessionCounts(left.openerSessions, right.openerSessions) }
+      : {}),
   };
+}
+
+/** Per-server session counts: the larger of two views, like opener counts. */
+function mergeSessionCounts(
+  a: Record<string, number> | undefined,
+  b: Record<string, number> | undefined,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const src of [a ?? {}, b ?? {}]) {
+    for (const [server, n] of Object.entries(src)) {
+      if (typeof n === 'number' && Number.isFinite(n)) out[server] = Math.max(out[server] ?? 0, n);
+    }
+  }
+  return out;
 }
 
 function mergeTransition(
@@ -583,9 +603,14 @@ function preferEvidence(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
 ): Record<string, unknown> {
-  const evidenceA = numeric(a.count) || numeric(a.solo) || numeric(a.score);
-  const evidenceB = numeric(b.count) || numeric(b.solo) || numeric(b.score);
+  // Compare like with like: `count` (transitions, openers) or `score`
+  // (template sources), then `solo` as a tie-break. Mixing units — a source's
+  // solo-win tally against another copy's score — let a stale copy beat the
+  // fresher one on every save.
+  const evidenceA = numeric(a.count) || numeric(a.score);
+  const evidenceB = numeric(b.count) || numeric(b.score);
   if (evidenceA !== evidenceB) return evidenceA > evidenceB ? a : b;
+  if (numeric(a.solo) !== numeric(b.solo)) return numeric(a.solo) > numeric(b.solo) ? a : b;
   return numeric(a.lastUpdated) >= numeric(b.lastUpdated) ? a : b;
 }
 

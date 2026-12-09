@@ -129,6 +129,13 @@ const MAX_TEMPLATE_MISS_RATE = 0.75;
 const MAX_OPENERS_PER_SERVER = 8;
 const MAX_OPENER_REPR_LENGTH = 4_096;
 const MAX_IMPORTED_OPENER_COUNT = 1_000;
+/**
+ * Share of a server's sessions an opener must have begun before it is
+ * prefetched at session start. Two identical first searches out of fifty
+ * sessions are a coincidence, not a habit; firing one on every session start
+ * costs an upstream call each time until feedback catches up.
+ */
+const OPENER_MIN_SHARE = 0.5;
 
 /**
  * Exponential time decay of an evidence score: `score * e^(-elapsed/tau)`.
@@ -250,6 +257,12 @@ export interface SerializedLearner {
   transitions: SerializedTransition[];
   /** Session-opening reads (§13.15). Absent in pre-v0.10 state files. */
   openers?: SerializedOpener[];
+  /**
+   * Sessions in which each server served at least one read: the denominator
+   * of OPENER_MIN_SHARE. Absent in older state files, where every opener's
+   * share then counts as 1 (the pre-gate behavior) until sessions accrue.
+   */
+  openerSessions?: Record<string, number>;
 }
 
 /**
@@ -437,6 +450,8 @@ export class TransitionLearner {
    * prediction threshold — an opener with varying args never fires.
    */
   private readonly openers = new Map<string, OpenerState>();
+  /** Per-server session count (see SerializedLearner.openerSessions). */
+  private readonly openerSessions = new Map<string, number>();
 
   constructor(opts: TransitionLearnerOptions = {}) {
     this.now = opts.now ?? Date.now;
@@ -495,6 +510,13 @@ export class TransitionLearner {
    * for the first few read-eligible asks per server per session. Never
    * throws; oversized or unrepresentable args are skipped (fail closed).
    */
+  /** One more session in which `server` served a read (opener share denominator). */
+  recordServerSession(server: string): void {
+    if (server.includes(' ') || server.length === 0) return;
+    this.openerSessions.set(server, Math.min((this.openerSessions.get(server) ?? 0) + 1, MAX_IMPORTED_OPENER_COUNT));
+    this.mutations++;
+  }
+
   recordOpener(
     server: string,
     tool: string,
@@ -540,8 +562,12 @@ export class TransitionLearner {
       const now = this.now();
       // The gate is the undecayed count: an opener that qualified once still
       // qualifies. Decay only decides which of the qualifiers goes first.
+      const sessions = this.openerSessions.get(server) ?? 0;
       const mine = [...this.openers.values()].filter(
-        (o) => o.server === server && o.count >= this.minObservations,
+        (o) =>
+          o.server === server &&
+          o.count >= this.minObservations &&
+          o.count / Math.max(o.count, sessions) >= OPENER_MIN_SHARE,
       );
       mine.sort(
         (a, b) =>
@@ -621,7 +647,9 @@ export class TransitionLearner {
       score: o.score,
       lastUpdated: o.lastUpdated,
     }));
-    return openers.length > 0 ? { transitions, openers } : { transitions };
+    const out: SerializedLearner = openers.length > 0 ? { transitions, openers } : { transitions };
+    if (this.openerSessions.size > 0) out.openerSessions = Object.fromEntries(this.openerSessions);
+    return out;
   }
 
   /**
@@ -632,8 +660,14 @@ export class TransitionLearner {
    */
   importState(data: unknown): void {
     try {
-      const root = data as { transitions?: unknown; openers?: unknown };
+      const root = data as { transitions?: unknown; openers?: unknown; openerSessions?: unknown };
       if (!root || !Array.isArray(root.transitions)) return;
+      if (root.openerSessions && typeof root.openerSessions === 'object' && !Array.isArray(root.openerSessions)) {
+        for (const [server, n] of Object.entries(root.openerSessions as Record<string, unknown>)) {
+          if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || server.includes(' ')) continue;
+          this.openerSessions.set(server, Math.min(Math.floor(n), MAX_IMPORTED_OPENER_COUNT));
+        }
+      }
       const now = this.now();
       for (const raw of root.transitions) {
         const t = deserializeTransition(raw, now);

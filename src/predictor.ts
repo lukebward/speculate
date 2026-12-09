@@ -8,6 +8,7 @@
  */
 import type { ToolResult } from './types.js';
 import { canonicalKey } from './keys.js';
+import { extractFieldsFromJson, extractLabeledFields, type LabeledFields } from './textFields.js';
 import type { LatencyEstimator } from './latency.js';
 import type { CandidateCalibration } from './calibration.js';
 import type {
@@ -69,6 +70,8 @@ export interface CompletedCall {
 const FEEDBACK_MIN_SPECULATED = 8;
 /** Below this Laplace-smoothed hit rate a well-sampled rule is suppressed. */
 const FEEDBACK_EFFECTIVENESS_FLOOR = 0.15;
+/** Wasted session-start prefetches, never claimed, after which an opener stops. */
+const OPENER_FEEDBACK_MAX_WASTED = 3;
 const DEFAULT_MIN_EXPECTED_SAVED_MS = 15;
 const UNKNOWN_UPSTREAM_LATENCY_MS = 100;
 
@@ -361,8 +364,14 @@ export class Predictor {
     // A correct next-call prediction may still expire before use. Retain
     // operational waste protection alongside next-call calibration.
     if (
-      feedback.speculated >= FEEDBACK_MIN_SPECULATED &&
-      operational < FEEDBACK_EFFECTIVENESS_FLOOR
+      (feedback.speculated >= FEEDBACK_MIN_SPECULATED &&
+        operational < FEEDBACK_EFFECTIVENESS_FLOOR) ||
+      // An opener fires once per session start, with nothing derived from the
+      // session: one that has never been claimed after a few tries is not
+      // going to be, and each try is a full upstream call.
+      (prediction.ruleId.startsWith('opener:') &&
+        feedback.hits < 0.5 &&
+        feedback.wasted >= OPENER_FEEDBACK_MAX_WASTED)
     ) {
       this.recordSuppressed(prediction, 'feedback', timestamp);
       return null;
@@ -415,7 +424,47 @@ interface PendingCandidateEvaluation {
 export function parseResult(result: ToolResult): unknown | null {
   const structured: unknown = result.structuredContent;
   if (structured !== undefined && structured !== null) return structured;
-  return genericJsonText(result);
+  const json = genericJsonText(result);
+  if (json !== null) return withLabeledFields(json, extractFieldsFromJson(json));
+  return labeledText(result);
+}
+
+/** Key under which labeled text values are exposed to the learner. */
+export const LABELED_FIELDS_KEY = '$fields';
+
+/**
+ * A JSON object gains a `$fields` sibling holding labeled values found in its
+ * markdown string leaves; every existing path is unchanged. Arrays and
+ * objects that already use the key are returned as they are.
+ */
+function withLabeledFields(json: unknown, fields: LabeledFields | null): unknown {
+  if (fields === null || json === null || typeof json !== 'object' || Array.isArray(json)) return json;
+  if (Object.prototype.hasOwnProperty.call(json, LABELED_FIELDS_KEY)) return json;
+  return { ...(json as Record<string, unknown>), [LABELED_FIELDS_KEY]: fields };
+}
+
+/** A text-only result whose lines read as a labeled record, or null. */
+function labeledText(result: ToolResult): unknown | null {
+  if (result.isError) return null;
+  const fields: LabeledFields = {};
+  let found = false;
+  for (const text of resultTexts(result)) {
+    if (extractLabeledFields(text, fields)) found = true;
+  }
+  return found ? { [LABELED_FIELDS_KEY]: fields } : null;
+}
+
+function resultTexts(result: ToolResult): string[] {
+  const out: string[] = [];
+  for (const block of result.content ?? []) {
+    if (block.type === 'text' && typeof block.text === 'string') out.push(block.text);
+    else if (
+      block.type === 'resource' &&
+      'resource' in block &&
+      typeof (block.resource as { text?: unknown }).text === 'string'
+    ) out.push((block.resource as { text: string }).text);
+  }
+  return out;
 }
 
 /** Best-effort JSON extraction from text/resource blocks; null otherwise. */
@@ -457,7 +506,18 @@ function parseJsonTextCandidate(text: string): { ok: true; value: unknown } | { 
   }
   // Prose prefix followed by a JSON value occupying the remainder.
   const starts = [text.indexOf('{'), text.indexOf('[')].filter((at) => at >= 0);
-  if (starts.length > 0) return parse(text.slice(Math.min(...starts)));
+  if (starts.length === 0) return { ok: false };
+  const start = Math.min(...starts);
+  const rest = parse(text.slice(start));
+  if (rest.ok) return rest;
+  // A JSON value inside an envelope with a closing suffix, such as
+  // `<data boundary="...">{...}</data>`: the value ends at the last bracket
+  // that matches its opener, and the suffix after it must be markup only.
+  const close = text[start] === '{' ? '}' : ']';
+  const end = text.lastIndexOf(close);
+  if (end > start && /^\s*(?:<\/[A-Za-z][\w-]*>\s*)*$/.test(text.slice(end + 1))) {
+    return parse(text.slice(start, end + 1));
+  }
   return { ok: false };
 }
 

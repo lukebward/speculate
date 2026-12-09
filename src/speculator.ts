@@ -412,6 +412,7 @@ export class Speculator {
         // candidates for the NEXT session's start-time prefetch.
         const slots = this.openerSlots.get(server) ?? OPENER_RECORD_LIMIT;
         if (slots > 0) {
+          if (slots === OPENER_RECORD_LIMIT) this.learner.recordServerSession(server);
           this.openerSlots.set(server, slots - 1);
           this.learner.recordOpener(server, tool, args);
         }
