@@ -125,8 +125,16 @@ const MIN_TEMPLATE_EVIDENCE = 4;
  * after a handful of speculations, without waiting on the lifetime rate.
  */
 const MAX_TEMPLATE_MISS_RATE = 0.75;
-/** Above this share of observations without it, an argument is left out. */
-const OPTIONAL_ARG_ABSENT_SHARE = 0.5;
+/**
+ * How an argument's absences shape a prediction. Absent from more than
+ * ALWAYS_OMIT of the observations it is left out; absent from more than
+ * SOMETIMES_OMIT of them, "omitted" joins its values as one more ranked
+ * alternative, so both forms of the call can be offered; below that it is
+ * always emitted. A model that passes an optional argument on half its calls
+ * (`detail`, `response_format`) otherwise makes every single guess a coin toss.
+ */
+const OPTIONAL_ARG_ALWAYS_OMIT_SHARE = 0.75;
+const OPTIONAL_ARG_SOMETIMES_OMIT_SHARE = 0.25;
 /** Session-opener tracking (§13.15): per-server cap and sanity bounds. */
 const MAX_OPENERS_PER_SERVER = 8;
 const MAX_OPENER_REPR_LENGTH = 4_096;
@@ -1792,16 +1800,32 @@ function evictSources(tpl: ArgTemplate, now: number, protectNewest: number): voi
  * call omits it, so the prediction does too; when it is present after all the
  * prediction simply misses, as any other wrong guess would.
  */
-function isUsuallyAbsent(tpl: ArgTemplate): boolean {
+function absentShare(tpl: ArgTemplate): number {
+  // Below the evidence bar the learner has no opinion about optionality: the
+  // thin-evidence rule in isUnderivable() keeps it quiet instead.
   const observations = tpl.derived + tpl.missed;
-  return observations >= 2 && tpl.absent / observations > OPTIONAL_ARG_ABSENT_SHARE;
+  return observations >= MIN_TEMPLATE_EVIDENCE ? tpl.absent / observations : 0;
+}
+
+function isUsuallyAbsent(tpl: ArgTemplate): boolean {
+  return absentShare(tpl) > OPTIONAL_ARG_ALWAYS_OMIT_SHARE;
+}
+
+function isSometimesAbsent(tpl: ArgTemplate): boolean {
+  const share = absentShare(tpl);
+  return share > OPTIONAL_ARG_SOMETIMES_OMIT_SHARE && share <= OPTIONAL_ARG_ALWAYS_OMIT_SHARE;
 }
 
 function isUnderivable(tpl: ArgTemplate): boolean {
   if (tpl.derived === 0 || tpl.sources.length === 0) return true;
   const observations = tpl.derived + tpl.missed;
   if (observations < MIN_TEMPLATE_EVIDENCE) return tpl.missed > 0;
-  return tpl.missed / observations >= MAX_TEMPLATE_MISS_RATE;
+  // Past the bar, judge the derivation on the calls that carried the
+  // argument: an absence says the argument is optional (see absentShare),
+  // not that its value was wrong when it was there.
+  const present = observations - tpl.absent;
+  if (present <= 0) return true;
+  return (tpl.missed - tpl.absent) / present >= MAX_TEMPLATE_MISS_RATE;
 }
 
 /**
@@ -2052,6 +2076,8 @@ interface ArgOption {
   weight: number;
   /** Union of the provenance windows of the sources producing this value. */
   seen: number;
+  /** The "argument left out of the call" alternative (see isSometimesAbsent). */
+  omit?: true;
 }
 
 /**
@@ -2200,8 +2226,14 @@ function materializeCombos(
   const options: ArgOption[][] = [];
   for (const [name, tpl] of state.templates) {
     if (isUsuallyAbsent(tpl)) continue; // optional and usually omitted
+    const sometimes = isSometimesAbsent(tpl);
     const opts = argOptions(tpl, call, now);
-    if (opts === null) return []; // fail closed — never partial args
+    if (opts === null) {
+      // Not derivable when present, but half the calls go without it: the
+      // form without it is still a fully derived call.
+      if (sometimes) continue;
+      return []; // fail closed — never partial args
+    }
     names.push(name);
     // An argument with no evidence at all (a state file that predates
     // per-source scoring) answers with its priority-order first source and
@@ -2209,7 +2241,23 @@ function materializeCombos(
     const usable = opts[0]!.score > 0 ? opts : [opts[0]!];
     argWeights(usable);
     // Sliced to a fixed constant, NOT to `limit`: see MAX_OPTIONS_PER_ARG.
-    options.push(usable.slice(0, MAX_OPTIONS_PER_ARG));
+    const ranked = usable.slice(0, MAX_OPTIONS_PER_ARG);
+    if (sometimes) {
+      // Rank "omitted" against the values by how often each happened: the
+      // likelier form keeps weight 1 and the other is scaled by the ratio.
+      const absent = absentShare(tpl);
+      const present = 1 - absent;
+      const omit: ArgOption = { value: undefined, repr: '\x00omit', score: 0, weight: 1, seen: 0, omit: true };
+      if (absent >= present) {
+        for (const option of ranked) option.weight *= present / absent;
+        ranked.unshift(omit);
+      } else {
+        omit.weight = absent / present;
+        const at = ranked.findIndex((option) => option.weight < omit.weight);
+        ranked.splice(at < 0 ? ranked.length : at, 0, omit);
+      }
+    }
+    options.push(ranked);
   }
 
   const n = names.length;
@@ -2224,7 +2272,7 @@ function materializeCombos(
     let known = 0;
     for (let a = 0; a < n; a++) {
       const option = options[a]![idx[a]!]!;
-      args[names[a]!] = option.value;
+      if (!option.omit) args[names[a]!] = option.value;
       weight *= option.weight;
       if (option.seen !== 0) {
         support = (support & option.seen) >>> 0;

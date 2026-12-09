@@ -451,9 +451,9 @@ describe('const templates and poisoning', () => {
 
 /**
  * An argument the follow-up call only SOMETIMES carries. Absence is counted
- * as a miss, and tracked as an absence: present in most calls, the argument
- * is emitted on every prediction; absent from most, it is left out and the
- * rest of the call is still predicted.
+ * as a miss, and tracked as an absence. Present in nearly every call, the
+ * argument is always emitted; absent from nearly every call, it is left out;
+ * in between, both forms of the call are offered, likelier first.
  */
 describe('an optional argument', () => {
   /** Observes a→b `presence.length` times, with `opt` only where marked. */
@@ -468,31 +468,49 @@ describe('an optional argument', () => {
     }
   }
 
-  it('present in 6 of 10 calls is emitted on EVERY prediction', () => {
+  it('present in 6 of 10 calls offers both forms, the likelier first', () => {
     const learner = new TransitionLearner({ now });
     observeOptional(
       learner,
       [true, true, false, true, false, true, false, true, false, true],
     );
     const preds = learner.predict(mkCall('srv', 'a'));
-    expect(preds).toHaveLength(1);
-    // A 40% miss rate is under MAX_TEMPLATE_MISS_RATE, so `opt` is emitted
-    // even for the 40% of calls that omit it: those predictions simply miss.
-    expect(preds[0]!.args).toEqual({ q: 'Q', opt: 'E' });
+    // Absent from 40% of calls: neither form is a safe single guess, so the
+    // call with `opt` leads and the call without it is the alternative.
+    expect(preds.map((p) => p.args)).toEqual([{ q: 'Q', opt: 'E' }, { q: 'Q' }]);
   });
 
-  it('present in 3 of 12 calls is left out, and the rest is still predicted', () => {
+  it('present in 9 of 10 calls is emitted on every prediction', () => {
+    const learner = new TransitionLearner({ now });
+    observeOptional(
+      learner,
+      [true, true, true, true, false, true, true, true, true, true],
+    );
+    const preds = learner.predict(mkCall('srv', 'a'));
+    expect(preds.map((p) => p.args)).toEqual([{ q: 'Q', opt: 'E' }]);
+  });
+
+  it('present in 3 of 12 calls leads with the form without it', () => {
     const learner = new TransitionLearner({ now });
     observeOptional(learner, [
       true, false, false, false,
       true, false, false, false,
       true, false, false, false,
     ]);
-    // Absent from 75% of calls: the likeliest next call omits `opt`, so the
-    // prediction does too rather than taking the derivable `q` down with it.
+    // Absent from 75% of calls: the likeliest next call omits `opt`, so that
+    // form leads instead of the derivable `q` going down with `opt`.
     const preds = learner.predict(mkCall('srv', 'a'));
-    expect(preds).toHaveLength(1);
-    expect(preds[0]!.args).toEqual({ q: 'Q' });
+    expect(preds.map((p) => p.args)).toEqual([{ q: 'Q' }, { q: 'Q', opt: 'E' }]);
+  });
+
+  it('present in 1 of 12 calls is left out entirely', () => {
+    const learner = new TransitionLearner({ now });
+    observeOptional(learner, [
+      true, false, false, false, false, false,
+      false, false, false, false, false, false,
+    ]);
+    const preds = learner.predict(mkCall('srv', 'a'));
+    expect(preds.map((p) => p.args)).toEqual([{ q: 'Q' }]);
   });
 });
 
