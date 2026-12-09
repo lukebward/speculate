@@ -146,7 +146,7 @@ function cleanSource(
   }
   if (kind === 'transform') {
     const transform = raw['transform'];
-    if (!['string', 'number', 'lower', 'upper', 'basename', 'affix'].includes(String(transform))) return {};
+    if (!['string', 'number', 'lower', 'upper', 'basename', 'parent', 'affix'].includes(String(transform))) return {};
     const base = label(raw['key'])
       ? { key: raw['key'] }
       : Array.isArray(raw['path']) && raw['path'].length <= MAX_PATH && raw['path'].every(label)
@@ -244,6 +244,7 @@ export function sanitizeLearnerState(
         underivable: rawTemplate['underivable'] === true,
         ...(finite(rawTemplate['derived']) ? { derived: rawTemplate['derived'] } : {}),
         ...(finite(rawTemplate['missed']) ? { missed: rawTemplate['missed'] } : {}),
+        ...(finite(rawTemplate['absent']) ? { absent: rawTemplate['absent'] } : {}),
         sources,
       });
     }

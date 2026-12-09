@@ -125,6 +125,8 @@ const MIN_TEMPLATE_EVIDENCE = 4;
  * after a handful of speculations, without waiting on the lifetime rate.
  */
 const MAX_TEMPLATE_MISS_RATE = 0.75;
+/** Above this share of observations without it, an argument is left out. */
+const OPTIONAL_ARG_ABSENT_SHARE = 0.5;
 /** Session-opener tracking (§13.15): per-server cap and sanity bounds. */
 const MAX_OPENERS_PER_SERVER = 8;
 const MAX_OPENER_REPR_LENGTH = 4_096;
@@ -230,6 +232,8 @@ export interface SerializedTransition {
     derived?: number;
     /** Observations none could. Absent pre-v0.13; defaults to 0. */
     missed?: number;
+    /** Misses where the argument was absent from the call. Defaults to 0. */
+    absent?: number;
     sources: SerializedSource[];
   }>;
   /** Optional variable-order context evidence (added after v0.13). */
@@ -286,7 +290,7 @@ type Source =
     }
   | { kind: 'const'; value: unknown; repr: string };
 
-export type TransformName = 'string' | 'number' | 'lower' | 'upper' | 'basename' | 'affix';
+export type TransformName = 'string' | 'number' | 'lower' | 'upper' | 'basename' | 'parent' | 'affix';
 
 /**
  * One competing hypothesis about where an argument's value comes from, with
@@ -335,6 +339,13 @@ interface ArgTemplate {
    * death sentence — see isUnderivable().
    */
   missed: number;
+  /**
+   * How many of those misses were the argument being ABSENT from the call.
+   * An argument absent from most observations is optional and usually
+   * omitted: the prediction leaves it out (see isUsuallyAbsent) instead of
+   * letting one stray sighting veto the whole transition.
+   */
+  absent: number;
 }
 
 interface TransitionState {
@@ -629,6 +640,7 @@ export class TransitionLearner {
           underivable: isUnderivable(tpl),
           derived: tpl.derived,
           missed: tpl.missed,
+          ...(tpl.absent > 0 ? { absent: tpl.absent } : {}),
           sources: tpl.sources.map(serializeSource),
         })),
         contexts: [...state.contexts.entries()].map(([key, evidence]) => ({
@@ -1053,6 +1065,7 @@ function isTransformName(value: unknown): value is TransformName {
     value === 'lower' ||
     value === 'upper' ||
     value === 'basename' ||
+    value === 'parent' ||
     value === 'affix'
   );
 }
@@ -1272,7 +1285,7 @@ function deserializeTransition(raw: unknown, now: number): TransitionState | nul
       // that — this one always writes both — and it can only produce a
       // prediction from sources the same file supplied, so it is left as a
       // documented quirk rather than a third code path.
-      templates.set(tpl.name, { sources: [], derived: 0, missed: 1 });
+      templates.set(tpl.name, { sources: [], derived: 0, missed: 1, absent: 0 });
       continue;
     }
     if (!Array.isArray(tpl.sources)) return null;
@@ -1291,6 +1304,7 @@ function deserializeTransition(raw: unknown, now: number): TransitionState | nul
       sources,
       derived: sources.length === 0 ? 0 : (derived ?? 1),
       missed: missed ?? 0,
+      absent: Math.min(importedCount((tpl as { absent?: unknown }).absent) ?? 0, missed ?? 0),
     });
   }
   const count = Math.min(Math.floor(t.count), MAX_IMPORTED_COUNT);
@@ -1608,7 +1622,8 @@ function seedTemplate(
   // first solo win; explained by several, it separates none of them.
   if (sources.length === 1) sources[0]!.solo = 1;
   const derived = sources.length > 0 ? 1 : 0;
-  return { sources, derived, missed: priorMisses + (derived === 0 ? 1 : 0) };
+  // Every earlier instance of the transition lacked this argument entirely.
+  return { sources, derived, missed: priorMisses + (derived === 0 ? 1 : 0), absent: priorMisses };
 }
 
 /**
@@ -1640,6 +1655,7 @@ function updateTemplates(
     for (const src of tpl.sources) src.seen = (src.seen << 1) >>> 0;
     if (!Object.prototype.hasOwnProperty.call(nextArgs, name)) {
       tpl.missed += 1; // previously seen arg absent now
+      tpl.absent += 1;
     }
   }
   // One index per observation, shared by every argument: the reprs of the
@@ -1771,6 +1787,16 @@ function evictSources(tpl: ArgTemplate, now: number, protectNewest: number): voi
  * least one miss — the learner stays quiet rather than guessing, and can
  * change its mind later, which the old sticky boolean could not.
  */
+/**
+ * An optional argument the call usually goes without. The most likely next
+ * call omits it, so the prediction does too; when it is present after all the
+ * prediction simply misses, as any other wrong guess would.
+ */
+function isUsuallyAbsent(tpl: ArgTemplate): boolean {
+  const observations = tpl.derived + tpl.missed;
+  return observations >= 2 && tpl.absent / observations > OPTIONAL_ARG_ABSENT_SHARE;
+}
+
 function isUnderivable(tpl: ArgTemplate): boolean {
   if (tpl.derived === 0 || tpl.sources.length === 0) return true;
   const observations = tpl.derived + tpl.missed;
@@ -1925,6 +1951,12 @@ function candidateSources(
   return sources;
 }
 
+/** Second-to-last non-empty segment of a path or URL, if it has one. */
+function pathParent(input: string): string | undefined {
+  const segments = input.split(/[\\/]/).filter((segment) => segment.length > 0);
+  return segments.length >= 2 ? segments.at(-2) : undefined;
+}
+
 function inferTransforms(
   base: ValueSource,
   input: unknown,
@@ -1942,6 +1974,8 @@ function inferTransforms(
       if (input.toUpperCase() === target && input !== target) add('upper');
       const basename = input.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
       if (basename === target && input !== target) add('basename');
+      // The segment before the last: the owner in `.../repos/<owner>/<repo>`.
+      if (pathParent(input) === target && input !== target) add('parent');
       const at = input.length >= 2 ? target.indexOf(input) : -1;
       if (at >= 0 && target !== input) {
         const prefix = target.slice(0, at);
@@ -1985,6 +2019,10 @@ function applyTransform(
       return typeof input === 'string'
         ? { ok: true, value: input.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) ?? '' }
         : { ok: false };
+    case 'parent': {
+      const parent = typeof input === 'string' ? pathParent(input) : undefined;
+      return parent !== undefined ? { ok: true, value: parent } : { ok: false };
+    }
     case 'affix':
       return typeof input === 'string'
         ? { ok: true, value: `${source.prefix ?? ''}${input}${source.suffix ?? ''}` }
@@ -2161,6 +2199,7 @@ function materializeCombos(
   const names: string[] = [];
   const options: ArgOption[][] = [];
   for (const [name, tpl] of state.templates) {
+    if (isUsuallyAbsent(tpl)) continue; // optional and usually omitted
     const opts = argOptions(tpl, call, now);
     if (opts === null) return []; // fail closed — never partial args
     names.push(name);

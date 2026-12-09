@@ -451,9 +451,9 @@ describe('const templates and poisoning', () => {
 
 /**
  * An argument the follow-up call only SOMETIMES carries. Absence is counted
- * as a miss like any other, so the same rate gate decides it — and the
- * learner has no way to say "sometimes": past the gate it emits the argument
- * on every prediction, below it emits nothing at all.
+ * as a miss, and tracked as an absence: present in most calls, the argument
+ * is emitted on every prediction; absent from most, it is left out and the
+ * rest of the call is still predicted.
  */
 describe('an optional argument', () => {
   /** Observes a→b `presence.length` times, with `opt` only where marked. */
@@ -481,16 +481,18 @@ describe('an optional argument', () => {
     expect(preds[0]!.args).toEqual({ q: 'Q', opt: 'E' });
   });
 
-  it('present in 3 of 12 calls silences the whole transition', () => {
+  it('present in 3 of 12 calls is left out, and the rest is still predicted', () => {
     const learner = new TransitionLearner({ now });
     observeOptional(learner, [
       true, false, false, false,
       true, false, false, false,
       true, false, false, false,
     ]);
-    // A 75% miss rate reaches the gate, and one underivable argument still
-    // drops the prediction whole — `q` is derivable and goes down with it.
-    expect(learner.predict(mkCall('srv', 'a'))).toEqual([]);
+    // Absent from 75% of calls: the likeliest next call omits `opt`, so the
+    // prediction does too rather than taking the derivable `q` down with it.
+    const preds = learner.predict(mkCall('srv', 'a'));
+    expect(preds).toHaveLength(1);
+    expect(preds[0]!.args).toEqual({ q: 'Q' });
   });
 });
 

@@ -580,6 +580,9 @@ function mergeTemplate(
     ...winner,
     derived: Math.max(numeric(a.derived), numeric(b.derived)),
     missed: Math.max(numeric(a.missed), numeric(b.missed)),
+    ...(numeric(a.absent) + numeric(b.absent) > 0
+      ? { absent: Math.max(numeric(a.absent), numeric(b.absent)) }
+      : {}),
     sources: mergeEntityList(sourcesA, sourcesB, sourceKey, preferEvidence),
   };
 }
