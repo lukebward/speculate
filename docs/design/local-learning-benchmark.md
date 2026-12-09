@@ -38,6 +38,30 @@ small sample sizes (3 held-out pairs per server) subject to live network
 variance. They demonstrate real end-to-end serving against live third-party
 HTTP MCP servers, not a universal task-time speedup across arbitrary traffic.
 
+## Live GitHub paired re-run (v1.1.1, 2026-12-08)
+
+An independent re-run of the GitHub workflows with the default (Opus-class)
+model instead of Haiku, using `eval/live/github-bench.py` in Claude Code
+`2.1.339`. Speculate was toggled per session with `--settings`. Each workflow
+ran 3 untimed warm-up sessions with Speculate ON, then 3 held-out pairs in
+alternating order (`OFF`/`ON`, `ON`/`OFF`, `OFF`/`ON`) on unseen repositories
+or issue URLs. Raw per-call data:
+`eval/live/results/2026-12-08-github-default-model.jsonl`.
+
+| Workflow | Total GitHub MCP wait (OFF → ON median) | `issue_read` wait (OFF → ON median) | Session wall time (OFF → ON median) |
+| --- | ---: | ---: | ---: |
+| `list_issues` → `issue_read` (vscode, deno, uv) | 2,404 ms → **1,287 ms** (-46%) | 1,460 ms → **102 ms** | 13.1 s → 11.8 s (-10%) |
+| Prompt URL → `issue_read` get + comments (vscode, deno, uv) | 2,390 ms → **1,046 ms** (-56%) | 1,103 ms → **10 ms** | 8.8 s → 10.5 s |
+
+Six held-out ON calls returned in under 50 ms (none OFF). `/speculate` totals
+across all 18 sessions: 14 served, 24 prefetches started, 10 wasted
+(0.71 wasted per served call), 15.1 s estimated saved.
+
+**Limits:** Wall time is dominated by model time and is not a reliable signal
+at 3 pairs: in 2 of 3 URL-workflow ON sessions the model chose an extra
+`pull_request_read` (~0.9 s) that the OFF sessions did not, which outweighed
+the ~1.3 s tool-wait saving. Treat the wall-time column as noise-limited.
+
 ## Maintained instruments
 
 In v1.0+, Speculate runs as a Claude Code mod rather than an external MCP proxy,
