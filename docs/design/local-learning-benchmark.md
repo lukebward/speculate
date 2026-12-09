@@ -62,6 +62,68 @@ at 3 pairs: in 2 of 3 URL-workflow ON sessions the model chose an extra
 `pull_request_read` (~0.9 s) that the OFF sessions did not, which outweighed
 the ~1.3 s tool-wait saving. Treat the wall-time column as noise-limited.
 
+## Manual live suite (`improve/prediction`, 2026-12-08)
+
+A wider manual suite, run with `eval/live/suite.py` in Claude Code `2.1.339`
+on Haiku: 12 workflows across GitHub Hosted MCP, three no-login public
+servers, and four personal connectors, plus an adversarial control. Each
+workflow ran 3 untimed warm-up sessions with Speculate ON and then 4 held-out
+OFF/ON pairs in alternating order on unseen targets (138 sessions, $0.76).
+Tool wait is `tool_use` to `tool_result` on the stream; served/started/wasted
+are `/speculate` deltas per workflow, warm-ups included. Aggregates:
+`eval/live/results/2026-12-08-suite-improve-prediction.summary.json`. Raw rows
+are not committed because connector calls carry private identifiers.
+
+The same suite was first run against shipped v1.1.1, which is how the defects
+fixed on this branch were found. "Follow-up wait" is the median wait of every
+MCP call after a session's first.
+
+| Workflow | v1.1.1 follow-up wait (OFF → ON) | Branch follow-up wait (OFF → ON) | Branch total MCP wait | Branch served / started / wasted |
+| --- | ---: | ---: | ---: | ---: |
+| GitHub: PR URL → `pull_request_read` | 1,066 → 705 ms | 937 → **641 ms** | 1,810 → **833 ms** (-54%) | 8 / 19 / 11 |
+| GitHub: `list_pull_requests` → `pull_request_read` | 770 → 1,207 ms | 1,136 → **17 ms** | 1,982 → **1,366 ms** (-31%) | 5 / 23 / 18 |
+| GitHub: `search_issues` → `issue_read` | 1,560 → 1,265 ms | 1,406 → **556 ms** | 2,467 → **1,409 ms** (-43%) | 3 / 4 / 1 |
+| GitHub: directory → README (`get_file_contents`) | 1,205 → 1,254 ms | 1,176 → **322 ms** | 2,240 → **1,598 ms** (-29%) | 4 / 6 / 2 |
+| GitHub: `list_commits` → `get_commit` | 774 → 868 ms | 813 → 816 ms | 1,486 → 1,647 ms | 1 / 4 / 3 |
+| Notion: search → fetch | 451 → 8 ms (7 wasted) | 454 → **12 ms** | 1,329 → **862 ms** (-35%) | 5 / 5 / 0 |
+| Slack: search → read thread | 277 → 295 ms | 264 → **145 ms** | 782 → 695 ms (-11%) | 2 / 6 / 4 |
+| Google Drive: search → read | 573 → 113 ms | 582 → **334 ms** | 1,682 → 1,428 ms (-15%) | 3 / 3 / 0 |
+| Metabase: search → get content | 498 → 465 ms | 368 → 453 ms | 1,296 → 1,305 ms | 0 / 0 / 0 |
+| Context7: resolve → query docs | 696 → 705 ms | 626 → 748 ms | 2,036 → 2,161 ms | 0 / 0 / 0 |
+| DeepWiki: structure → contents | 685 → 655 ms | 690 → 679 ms | 927 → 996 ms | 0 / 0 / 0 |
+| Cloudflare docs (single call, control) | n/a | n/a | 1,664 → 1,475 ms | 0 / 0 / 0 |
+| Adversarial mixed GitHub reads (ON only) | 1 wasted | 1 wasted | n/a | 0 / 1 / 1 |
+
+Served results were compared with the paired OFF session's fresh result for
+the same call: 13 of 14 texts were identical (the one difference was a pull
+request that changed between the two sessions).
+
+What the v1.1.1 run exposed, and what this branch changes:
+
+- **Learning lost across sessions.** The persisted-state merge compared one
+  copy's solo-win count with the other's score, so a stale template source
+  won every save. After `owner == repo` repositories (`cli/cli`) the learner
+  kept predicting `repo = owner`. Fixed in `preferEvidence`.
+- **Text results.** Labeled lines in markdown results (and in markdown string
+  leaves of JSON results) are exposed to the learner under `$fields`, and JSON
+  inside a closing-tag envelope parses. This is what makes Slack derivable.
+- **Openers.** An opener must have begun at least half of a server's sessions,
+  and stops after 3 unclaimed prefetches. v1.1.1 prefetched one repeated Notion
+  search at every session start.
+- **Optional arguments.** A usually-absent argument is left out instead of
+  dropping the transition; a sometimes-absent one yields both forms of the
+  call. Plus a `parent` path-segment transform for `.../repos/<owner>/<repo>`.
+
+**Limits.** Four pairs per workflow on one model and one day; session wall
+time moved by under a second either way and is not reported as a result.
+Offering both forms of a call raises waste: 40 of 71 prefetches in this run
+went unused (1.29 per served call; v1.1.1 on the same suite left 32 of 50
+unused, 1.78 per served call, for 18 serves against 31). `get_commit` stayed unreliable because the model passes
+`detail` three different ways; an earlier run of the same build served 3 of 4.
+Context7's follow-up carries a free-text query, Metabase's a nested object
+argument, and DeepWiki sends no `readOnlyHint`: none is predicted, by design
+or not yet.
+
 ## Maintained instruments
 
 In v1.0+, Speculate runs as a Claude Code mod rather than an external MCP proxy,

@@ -8,7 +8,7 @@
 
 Speculate is a zero-config Claude Code mod that learns which read-only MCP calls tend to follow which, prefetches the likely next read while Claude is still thinking, and returns the exact result immediately when Claude asks for it.
 
-![Speculate side-by-side demo on GitHub Hosted MCP and live third-party MCP benchmarks](docs/assets/demo.gif)
+![Two real Claude Code sessions recorded live, side by side, on the same prompt: without Speculate the follow-up GitHub read waits 896 ms; with it, 12 ms](docs/assets/demo.gif)
 
 No proxy. No wrapped server configs. No extra credentials. Speculate runs inside Claude Code over your existing MCP connections and leaves every other call untouched.
 
