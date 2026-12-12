@@ -8,7 +8,7 @@
 
 Speculate is a zero-config Claude Code plugin that learns your read-only MCP patterns, prefetches the likely next read while Claude is thinking, and returns the exact result immediately when Claude asks for it. No proxy, no wrapped server configs, no extra credentials.
 
-![Live MCP tool wait without vs with Speculate at 1x real speed across GitHub, Microsoft Learn, OpenAI Docs, and Nuxt Docs](docs/assets/demo.gif)
+![Live MCP tool wait without vs with Speculate at 1x real speed across GitHub, Microsoft Learn, OpenAI Docs, and Nuxt Docs](docs/assets/benchmark.gif)
 
 ## Install
 

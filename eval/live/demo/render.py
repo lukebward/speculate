@@ -241,7 +241,7 @@ def draw_frame(elapsed_ms, finished):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("out", nargs="?", default="docs/assets/demo.gif")
+    ap.add_argument("out", nargs="?", default="docs/assets/benchmark.gif")
     ap.add_argument("--preview-dir", default=None)
     args = ap.parse_args()
 

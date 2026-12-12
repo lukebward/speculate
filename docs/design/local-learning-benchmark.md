@@ -124,7 +124,7 @@ Context7's follow-up carries a free-text query, Metabase's a nested object
 argument, and DeepWiki sends no `readOnlyHint`: none is predicted, by design
 or not yet.
 
-The README's benchmark GIF (`docs/assets/demo.gif`) is rendered by
+The README's benchmark GIF (`docs/assets/benchmark.gif`) is rendered by
 `eval/live/demo/render.py` directly from the live hosted MCP paired medians
 above, replaying each workflow's wait time (OFF vs ON) at 1× real speed on a
 shared 0–1,500 ms axis. `eval/live/demo/record.py` and
