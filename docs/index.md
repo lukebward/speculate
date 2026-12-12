@@ -9,7 +9,7 @@ immediately when it asks for the exact same thing.
 claude plugin install speculate --marketplace lukebward/speculate
 ```
 
-![Timeline comparing Claude Code without and with Speculate: prefetch hits skip MCP wait while misses cost an extra read-only call](assets/overview.gif)
+![Real GitHub MCP benchmark across 18 Claude Code sessions at 1x speed: median MCP wait drops 52% from 2,397 ms to 1,152 ms (predicted read 1,464 ms to 10 ms), with 14 prefetch hits and 10 extra read-only calls](assets/tradeoff.gif)
 
 !!! quote "On how this was built"
 

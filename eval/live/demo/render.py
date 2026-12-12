@@ -1,86 +1,81 @@
 #!/usr/bin/env python3
-"""Render a minimalist animated timeline GIF showing how Speculate works
-and its core tradeoff: faster responses on prefetch hits vs extra read-only
-calls on misses.
+"""Render a minimal real-speed GIF showing Speculate's real benchmark gain
+and tradeoff directly from eval/live/results/2026-12-08-github-default-model.jsonl.
 
-Usage: render.py [out.gif] [--preview-dir DIR]
+Left panel:  median total MCP wait (Without vs With Speculate) animated at 1x
+             real speed across all 6 held-out GitHub MCP pairs.
+Right panel: all 24 real prefetches across the 18-session run (14 hits vs 10
+             extra read-only calls).
+
+Usage: render.py [out.gif] [results.jsonl]
 """
 import argparse
+import json
 import os
 import shutil
+import statistics
 import subprocess
 import tempfile
 from PIL import Image, ImageDraw, ImageFont
 
-S = 2  # 2x supersample for crisp typography and edges
-W, H = 820, 324
+DEFAULT_RESULTS = "eval/live/results/2026-12-08-github-default-model.jsonl"
+# Exact /speculate totals across all 18 sessions of that run
+# (recorded in docs/design/local-learning-benchmark.md).
+TOTAL_SESSIONS = 18
+PREFETCH_HITS = 14
+PREFETCH_EXTRA = 10
+TOTAL_PREFETCHES = PREFETCH_HITS + PREFETCH_EXTRA  # 24
+
+S = 2
+W, H = 820, 312
 FPS = 25
-ANIM_S = 3.8
-HOLD_S = 3.2
-LEAD_S = 0.25
+LEAD_S = 0.28
+HOLD_S = 3.80
 
 # Palette (GitHub dark-friendly slate)
 BG = (13, 17, 23)
 CARD = (19, 24, 32)
 BORDER = (36, 43, 54)
-DIVIDER = (29, 35, 46)
-TRACK = (25, 31, 41)
+TRACK = (28, 34, 44)
+DOT_EMPTY = (31, 38, 49)
 
 FG = (240, 244, 248)
 SUB = (145, 154, 166)
 MUTED = (96, 106, 120)
 
-CLAUDE_FILL = (47, 57, 74)
-CLAUDE_BORDER = (70, 84, 108)
-CLAUDE_TEXT = (206, 214, 226)
+AMBER = (232, 152, 66)
+AMBER_DIM = (176, 120, 58)
+GREEN = (52, 211, 153)
+GREEN_BG = (17, 50, 39)
+GREEN_BORDER = (34, 99, 75)
+CORAL = (224, 108, 117)
 
-WAIT_FILL = (217, 138, 56)
-WAIT_TEXT = (22, 16, 8)
 
-HIT_FILL = (46, 204, 146)
-HIT_DARK = (18, 56, 43)
-HIT_BORDER = (38, 118, 88)
-HIT_TEXT = (9, 28, 21)
-
-MISS_FILL = (92, 42, 48)
-MISS_BORDER = (168, 76, 86)
-MISS_TEXT = (242, 148, 156)
-
-SAVED_BG = (17, 46, 37)
-SAVED_BORDER = (34, 96, 74)
-
-# Timeline units (total = 100 units across 620 px)
-# Identical Claude thinking blocks on both tracks: 22, 22, 16 = 60 units
-# Without: 2 blocking MCP waits of 20 units each -> finishes at 100
-# With Speculate: prefetches run during Claude blocks; hits take ~1 unit -> finishes at 62
-T_MAX = 100.0
-
-WITHOUT_SEGS = [
-    (0.0, 22.0, "claude"),
-    (22.0, 42.0, "wait"),
-    (42.0, 64.0, "claude"),
-    (64.0, 84.0, "wait"),
-    (84.0, 100.0, "claude"),
-]
-
-WITH_SEGS = [
-    (0.0, 22.0, "claude"),
-    (22.0, 23.2, "hit"),
-    (23.2, 45.2, "claude"),
-    (45.2, 46.4, "hit"),
-    (46.4, 62.4, "claude"),
-]
-
-# Background prefetches: (start, end, lane, kind)
-# lane 0 = upper sub-lane, lane 1 = lower sub-lane
-PREFETCHES = [
-    (3.0, 19.5, 0, "hit"),    # prefetched during turn 1 -> ready before turn 1 ends
-    (26.0, 42.5, 0, "hit"),   # prefetched during turn 2 -> hit
-    (28.0, 43.5, 1, "miss"),  # speculative guess during turn 2 -> unused extra read
-]
-
-WITH_END = WITH_SEGS[-1][1]      # 62.4
-WITHOUT_END = WITHOUT_SEGS[-1][1]  # 100.0
+def load_metrics(jsonl_path):
+    rows = [json.loads(line) for line in open(jsonl_path)]
+    held = [r for r in rows if r.get("phase") == "held"]
+    off_tot = [sum(c["ms"] for c in r["calls"] if c["tool"].startswith("mcp__")) for r in held if not r["on"]]
+    on_tot = [sum(c["ms"] for c in r["calls"] if c["tool"].startswith("mcp__")) for r in held if r["on"]]
+    off_hit = [
+        c["ms"]
+        for r in held
+        if not r["on"]
+        for c in r["calls"]
+        if c["tool"] == "mcp__github__issue_read" and c["input"].get("method") == "get"
+    ]
+    on_hit = [
+        c["ms"]
+        for r in held
+        if r["on"]
+        for c in r["calls"]
+        if c["tool"] == "mcp__github__issue_read" and c["input"].get("method") == "get"
+    ]
+    return {
+        "off_ms": statistics.median(off_tot),
+        "on_ms": statistics.median(on_tot),
+        "hit_off_ms": statistics.median(off_hit),
+        "hit_on_ms": statistics.median(on_hit),
+    }
 
 
 def load_sans(px_size, weight="Regular"):
@@ -114,12 +109,13 @@ def load_mono(px_size, bold=False):
 
 
 F_TITLE = load_sans(16, "Bold")
-F_LABEL = load_sans(13, "SemiBold")
-F_BLOCK = load_sans(12, "SemiBold")
-F_SUBBLOCK = load_sans(10, "SemiBold")
-F_TAG = load_sans(11, "Medium")
-F_DONE = load_sans(11, "SemiBold")
-F_SAVED = load_sans(11, "SemiBold")
+F_SUB = load_sans(12, "Regular")
+F_KICKER = load_sans(11, "SemiBold")
+F_LABEL = load_sans(13, "Medium")
+F_NUM = load_mono(13, bold=True)
+F_BIG = load_mono(24, bold=True)
+F_STAT = load_sans(12, "Medium")
+F_SMALL = load_sans(11, "Regular")
 
 
 def px(v):
@@ -144,15 +140,18 @@ def rr(d, box, r, fill, outline=None, width=1):
     )
 
 
-def dashed_vline(d, x, y0, y1, color, dash=4, gap=4):
-    y = y0
-    while y < y1:
-        y_end = min(y + dash, y1)
-        d.line([(px(x), px(y)), (px(x), px(y_end))], fill=color, width=px(1))
-        y += dash + gap
+def fmt_ms(ms):
+    return f"{int(ms + 0.5):,} ms"
 
 
-def draw_frame(u, finished):
+def draw_frame(elapsed_ms, metrics, finished):
+    off_ms = metrics["off_ms"]
+    on_ms = metrics["on_ms"]
+    hit_off = metrics["hit_off_ms"]
+    hit_on = metrics["hit_on_ms"]
+    pct_saved = round((1.0 - on_ms / off_ms) * 100)
+    progress = min(1.0, elapsed_ms / off_ms) if off_ms > 0 else 1.0
+
     im = Image.new("RGB", (W * S, H * S), BG)
     d = ImageDraw.Draw(im)
 
@@ -160,171 +159,131 @@ def draw_frame(u, finished):
     rr(d, (1, 1, W - 1, H - 1), 12, BG, outline=BORDER, width=1)
 
     # Minimal header
-    tw(d, 26, 28, "Speculate", F_TITLE, FG, anchor="lm")
+    tw(d, 24, 29, "Speculate", F_TITLE, FG, anchor="lm")
+    tw(d, W - 24, 29, f"GitHub MCP · {TOTAL_SESSIONS} real Claude Code sessions", F_SUB, SUB, anchor="rm")
 
-    # Inner card
-    card_top = 52
-    card_bot = 272
-    rr(d, (18, card_top, W - 18, card_bot), 10, CARD, outline=BORDER, width=1)
+    # Two side-by-side panels
+    top, bot = 54, H - 20
+    left_box = (18, top, 468, bot)
+    right_box = (484, top, W - 18, bot)
+    rr(d, left_box, 10, CARD, outline=BORDER, width=1)
+    rr(d, right_box, 10, CARD, outline=BORDER, width=1)
 
-    # Geometry
-    label_x = 34
-    tx0 = 154
-    tw_px = 616
-    tx1 = tx0 + tw_px
+    # ================= LEFT PANEL: MCP WAIT (1x REAL SPEED) =================
+    lx0, lx1 = left_box[0] + 24, left_box[2] - 24
+    bar_w = lx1 - lx0
+    bar_h = 16
 
-    def ux(val):
-        return tx0 + tw_px * (val / T_MAX)
+    tw(d, lx0, top + 24, "MCP WAIT", F_KICKER, MUTED, anchor="lm")
+    tw(d, lx1, top + 24, "1× real speed", F_SMALL, MUTED, anchor="rm")
 
-    # Row Y positions
-    bar_h = 30
-    y_without = 84
-    y_div = 140
-    y_with = 160
-    sub_h = 18
-    sub_y0 = y_with + bar_h + 10
-    sub_y1 = sub_y0 + sub_h + 6
+    cur_off = min(elapsed_ms, off_ms)
+    cur_on = min(elapsed_ms, on_ms)
+    off_done = elapsed_ms >= off_ms
+    on_done = elapsed_ms >= on_ms
 
-    # Row divider
-    d.line([(px(32), px(y_div)), (px(W - 32), px(y_div))], fill=DIVIDER, width=px(1))
+    # Without bar
+    y1 = top + 64
+    tw(d, lx0, y1, "Without", F_LABEL, SUB, anchor="lm")
+    tw(d, lx1, y1, fmt_ms(cur_off), F_NUM, AMBER if off_done else AMBER_DIM, anchor="rm")
+    rr(d, (lx0, y1 + 14, lx1, y1 + 14 + bar_h), 5, TRACK)
+    if cur_off > 0:
+        w_off = max(10, bar_w * (cur_off / off_ms))
+        rr(d, (lx0, y1 + 14, lx0 + w_off, y1 + 14 + bar_h), 5, AMBER)
 
-    # Row labels
-    tw(d, label_x, y_without + bar_h / 2, "Without", F_LABEL, SUB, anchor="lm")
-    tw(d, label_x, y_with + bar_h / 2, "With Speculate", F_LABEL, FG, anchor="lm")
+    # With Speculate bar
+    y2 = top + 126
+    tw(d, lx0, y2, "With Speculate", F_LABEL, FG, anchor="lm")
+    tw(d, lx1, y2, fmt_ms(cur_on), F_NUM, GREEN, anchor="rm")
+    rr(d, (lx0, y2 + 14, lx1, y2 + 14 + bar_h), 5, TRACK)
+    if cur_on > 0:
+        w_on = max(10, bar_w * (cur_on / off_ms))
+        rr(d, (lx0, y2 + 14, lx0 + w_on, y2 + 14 + bar_h), 5, GREEN)
 
-    # Subtle background tracks
-    rr(d, (tx0, y_without, tx1, y_without + bar_h), 6, TRACK)
-    rr(d, (tx0, y_with, tx1, y_with + bar_h), 6, TRACK)
+    # Bottom takeaway inside left panel
+    d.line([(px(lx0), px(bot - 58)), (px(lx1), px(bot - 58))], fill=(29, 36, 47), width=px(1))
+    live_pct = round((1.0 - on_ms / cur_off) * 100) if cur_off > on_ms else 0
+    if finished or off_done:
+        live_pct = pct_saved
+    pct_col = GREEN if live_pct > 0 else MUTED
+    tw(d, lx0, bot - 29, f"-{live_pct}%", F_BIG, pct_col, anchor="lm")
+    pct_w = F_BIG.getlength(f"-{live_pct}%") / S
+    tw(d, lx0 + pct_w + 8, bot - 26, "wait", F_STAT, SUB if live_pct > 0 else MUTED, anchor="lm")
+    if finished or off_done:
+        tw(d, lx1, bot - 26, f"hit: {int(hit_off + 0.5):,} → {int(hit_on + 0.5)} ms", F_SMALL, SUB, anchor="rm")
 
-    # Saved-wait highlight once With Speculate finishes
-    if u > WITH_END:
-        sav_x0 = ux(WITH_END) + 4
-        sav_x1 = ux(min(u, WITHOUT_END))
-        if sav_x1 - sav_x0 > 6:
-            rr(d, (sav_x0, y_with, sav_x1, y_with + bar_h), 6, SAVED_BG, outline=SAVED_BORDER, width=1)
-            dashed_vline(d, ux(WITH_END), y_without + bar_h + 4, y_with - 4, HIT_BORDER)
-            if sav_x1 - sav_x0 >= 76:
-                tw(d, (sav_x0 + sav_x1) / 2, y_with + bar_h / 2, "time saved", F_SAVED, HIT_FILL, anchor="mm")
+    # ================= RIGHT PANEL: PREFETCH TRADEOFF (24 DOTS) =================
+    rx0, rx1 = right_box[0] + 24, right_box[2] - 24
+    tw(d, rx0, top + 24, "PREFETCHES", F_KICKER, MUTED, anchor="lm")
+    tw(d, rx1, top + 24, f"{TOTAL_PREFETCHES} total", F_SMALL, MUTED, anchor="rm")
 
-    # Draw WITHOUT segments
-    for a, b, kind in WITHOUT_SEGS:
-        if u <= a:
-            continue
-        cur_b = min(u, b)
-        x0, x1 = ux(a), ux(cur_b)
-        seg_w = x1 - x0
-        if kind == "claude":
-            rr(d, (x0 + 1, y_without, x1 - 1, y_without + bar_h), 6, CLAUDE_FILL, outline=CLAUDE_BORDER, width=1)
-            if seg_w >= 54:
-                tw(d, (x0 + x1) / 2, y_without + bar_h / 2, "Claude", F_BLOCK, CLAUDE_TEXT, anchor="mm")
-        elif kind == "wait":
-            rr(d, (x0 + 1, y_without, x1 - 1, y_without + bar_h), 6, WAIT_FILL)
-            if seg_w >= 64:
-                tw(d, (x0 + x1) / 2, y_without + bar_h / 2, "MCP wait", F_BLOCK, WAIT_TEXT, anchor="mm")
+    # 3 rows x 8 columns = 24 circles
+    cols, rows_n = 8, 3
+    dot_d = 18
+    grid_w = rx1 - rx0
+    gap_x = (grid_w - cols * dot_d) / (cols - 1)
+    gap_y = 14
+    gy0 = top + 64
 
-    # Draw WITH SPECULATE main segments
-    for a, b, kind in WITH_SEGS:
-        if u <= a:
-            continue
-        cur_b = min(u, b)
-        x0, x1 = ux(a), ux(cur_b)
-        seg_w = x1 - x0
-        if kind == "claude":
-            rr(d, (x0 + 1, y_with, x1 - 1, y_with + bar_h), 6, CLAUDE_FILL, outline=CLAUDE_BORDER, width=1)
-            if seg_w >= 54:
-                tw(d, (x0 + x1) / 2, y_with + bar_h / 2, "Claude", F_BLOCK, CLAUDE_TEXT, anchor="mm")
-        elif kind == "hit":
-            # Crisp thin emerald bar representing instant prefetched hit (~10 ms)
-            hx1 = max(x1, x0 + 6)
-            rr(d, (x0, y_with, hx1, y_with + bar_h), 3, HIT_FILL)
+    lit = TOTAL_PREFETCHES if finished else int(round(progress * TOTAL_PREFETCHES))
+    lit_hits = min(lit, PREFETCH_HITS)
+    lit_extra = max(0, lit - PREFETCH_HITS)
 
-    # Draw background prefetch sub-lanes under WITH SPECULATE
-    for a, b, lane, kind in PREFETCHES:
-        if u <= a:
-            continue
-        cur_b = min(u, b)
-        done = u >= b
-        x0, x1 = ux(a), ux(cur_b)
-        sy = sub_y0 if lane == 0 else sub_y1
-        seg_w = x1 - x0
-        serve_u = 22.6 if a < 20 else 45.8
-        resolved = u >= serve_u
-
-        if kind == "hit":
-            fill = HIT_DARK if resolved else (24, 48, 44)
-            outline = HIT_FILL if resolved else HIT_BORDER
-            rr(d, (x0, sy, x1, sy + sub_h), 5, fill, outline=outline, width=1)
-            if seg_w >= 68:
-                lbl = "prefetch  ✓" if resolved else "prefetch"
-                tw(d, (x0 + x1) / 2, sy + sub_h / 2, lbl, F_SUBBLOCK, HIT_FILL, anchor="mm")
-            # L-shaped connector feeding prefetched result directly into the instant hit
-            if resolved:
-                cx = ux(serve_u)
-                mid_y = sy + sub_h / 2
-                d.line([(px(x1 + 1), px(mid_y)), (px(cx), px(mid_y))], fill=HIT_FILL, width=px(1.5))
-                d.line([(px(cx), px(mid_y)), (px(cx), px(y_with + bar_h + 1))], fill=HIT_FILL, width=px(1.5))
+    for idx in range(TOTAL_PREFETCHES):
+        r = idx // cols
+        c = idx % cols
+        cx0 = rx0 + c * (dot_d + gap_x)
+        cy0 = gy0 + r * (dot_d + gap_y)
+        if idx < lit:
+            col = GREEN if idx < PREFETCH_HITS else CORAL
         else:
-            # Starts as a normal prefetch in flight; turns coral once Claude doesn't use it
-            if resolved:
-                fill, outline, txt_col = MISS_FILL, MISS_BORDER, MISS_TEXT
-                lbl = "extra read  ×"
-            else:
-                fill, outline, txt_col = (24, 48, 44), HIT_BORDER, HIT_FILL
-                lbl = "prefetch"
-            rr(d, (x0, sy, x1, sy + sub_h), 5, fill, outline=outline, width=1)
-            if seg_w >= 72:
-                tw(d, (x0 + x1) / 2, sy + sub_h / 2, lbl, F_SUBBLOCK, txt_col, anchor="mm")
+            col = DOT_EMPTY
+        d.ellipse([px(cx0), px(cy0), px(cx0 + dot_d), px(cy0 + dot_d)], fill=col)
 
-    # Playhead line during animation
-    if 0 < u < T_MAX:
-        px_x = ux(u)
-        d.line([(px(px_x), px(y_without - 6)), (px(px_x), px(sub_y1 + sub_h + 4))], fill=(140, 154, 174), width=px(1))
+    # Bottom counts inside right panel
+    d.line([(px(rx0), px(bot - 58)), (px(rx1), px(bot - 58))], fill=(29, 36, 47), width=px(1))
 
-    # Minimal 2-item tradeoff legend in footer
-    fy = H - 26
-    lx = 26
-    d.ellipse([px(lx), px(fy - 4), px(lx + 8), px(fy + 4)], fill=HIT_FILL)
-    tw(d, lx + 15, fy, "Hit: skips MCP wait", F_TAG, SUB, anchor="lm")
+    # Hits count
+    tw(d, rx0, bot - 29, f"{lit_hits}", F_BIG, GREEN, anchor="lm")
+    hw = F_BIG.getlength(f"{lit_hits}") / S
+    tw(d, rx0 + hw + 8, bot - 26, "hits", F_STAT, SUB, anchor="lm")
 
-    mx = 222
-    d.ellipse([px(mx), px(fy - 4), px(mx + 8), px(fy + 4)], fill=MISS_BORDER)
-    tw(d, mx + 15, fy, "Miss: extra read-only call", F_TAG, SUB, anchor="lm")
-
-    rx = W - 26
-    tw(d, rx, fy, "Never blocks · read-only only", F_TAG, MUTED, anchor="rm")
+    # Extra reads count (right side)
+    mid_x = rx0 + 130
+    tw(d, mid_x, bot - 29, f"{lit_extra}", F_BIG, CORAL if lit_extra > 0 else MUTED, anchor="lm")
+    ew = F_BIG.getlength(f"{lit_extra}") / S
+    tw(d, mid_x + ew + 8, bot - 26, "extra reads", F_STAT, SUB, anchor="lm")
 
     return im
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("out", nargs="?", default="docs/assets/overview.gif")
-    ap.add_argument("--preview-dir", default=None)
+    ap.add_argument("out", nargs="?", default="docs/assets/tradeoff.gif")
+    ap.add_argument("results", nargs="?", default=DEFAULT_RESULTS)
     args = ap.parse_args()
+
+    metrics = load_metrics(args.results)
+    end_ms = metrics["off_ms"]
 
     out_path = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     tmp = tempfile.mkdtemp(dir=os.path.dirname(out_path))
 
     try:
-        n_anim = int(round(ANIM_S * FPS))
         schedule = [(0.0, False, LEAD_S)]
-        for i in range(1, n_anim):
-            u = T_MAX * (i / n_anim)
-            schedule.append((u, False, 1.0 / FPS))
-        schedule.append((T_MAX, True, HOLD_S))
+        step_ms = 1000.0 / FPS
+        t_ms = step_ms
+        while t_ms < end_ms:
+            schedule.append((t_ms, False, 1.0 / FPS))
+            t_ms += step_ms
+        schedule.append((end_ms, True, HOLD_S))
 
         paths = []
-        for i, (u, fin, dur) in enumerate(schedule):
+        for i, (ms, fin, dur) in enumerate(schedule):
             p = os.path.join(tmp, f"{i:04d}.png")
-            draw_frame(u, fin).save(p)
+            draw_frame(ms, metrics, fin).save(p)
             paths.append((p, dur))
-
-        if args.preview_dir:
-            os.makedirs(args.preview_dir, exist_ok=True)
-            for tag, frac in [("early", 0.25), ("mid", 0.55), ("late", 0.80), ("end", 1.0)]:
-                idx = min(len(paths) - 1, int(round((len(paths) - 1) * frac)))
-                shutil.copy(paths[idx][0], os.path.join(args.preview_dir, f"{tag}.png"))
 
         list_txt = os.path.join(tmp, "list.txt")
         with open(list_txt, "w") as f:
@@ -340,7 +299,11 @@ def main():
             base + ["-i", pal, "-lavfi", f"{sc}[x];[x][1:v]paletteuse=dither=none", "-fps_mode", "vfr", out_path],
             check=True,
         )
-        print(f"wrote {out_path} ({os.path.getsize(out_path):,} bytes, {len(paths)} frames, {W}x{H})")
+        print(
+            f"wrote {out_path} ({os.path.getsize(out_path):,} bytes, {len(paths)} frames, {W}x{H}) "
+            f"off={metrics['off_ms']:.0f}ms on={metrics['on_ms']:.0f}ms "
+            f"hit={metrics['hit_off_ms']:.0f}->{metrics['hit_on_ms']:.0f}ms"
+        )
     finally:
         shutil.rmtree(tmp)
 

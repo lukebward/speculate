@@ -124,12 +124,15 @@ Context7's follow-up carries a free-text query, Metabase's a nested object
 argument, and DeepWiki sends no `readOnlyHint`: none is predicted, by design
 or not yet.
 
-The README's overview GIF (`docs/assets/overview.gif`) is rendered by
-`eval/live/demo/render.py` as a minimalist timeline illustrating how background
-prefetching overlaps with model thinking and the hit-vs-miss tradeoff.
-`eval/live/demo/record.py` and `eval/live/demo/recording.jsonl` capture a single
-paired live GitHub PR session (11 ms vs 952 ms on the first read; 597 ms vs
-1,163 ms combined tool wait; 11.7 s vs 12.4 s wall clock).
+The README's benchmark GIF (`docs/assets/tradeoff.gif`) is rendered by
+`eval/live/demo/render.py` directly from
+`eval/live/results/2026-12-08-github-default-model.jsonl`, playing the median
+MCP wait (2,397 ms OFF vs 1,152 ms ON, -52%; `issue_read` 1,464 ms vs 10 ms) at
+1× real speed alongside the 24 real prefetches from that 18-session run (14 hits
+and 10 extra read-only calls). `eval/live/demo/record.py` and
+`eval/live/demo/recording.jsonl` also capture a single paired live GitHub PR
+session (11 ms vs 952 ms on the first read; 597 ms vs 1,163 ms combined tool
+wait; 11.7 s vs 12.4 s wall clock).
 
 ## Maintained instruments
 
