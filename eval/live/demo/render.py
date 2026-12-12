@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Render a minimal real-speed GIF showing Speculate's real benchmark gain
-and tradeoff directly from eval/live/results/2026-12-08-github-default-model.jsonl.
+"""Render a minimal 1x real-speed GIF showing Speculate's v1.2.0 live benchmark
+gain and tradeoff directly from eval/live/results/2026-12-08-suite-improve-prediction.summary.json.
 
-Left panel:  median total MCP wait (Without vs With Speculate) animated at 1x
-             real speed across all 6 held-out GitHub MCP pairs.
-Right panel: all 24 real prefetches across the 18-session run (14 hits vs 10
-             extra read-only calls).
+Left panel:  median total MCP wait (Without vs With Speculate) across the 8
+             active workflows, animated at 1x real speed, plus follow-up median.
+Right panel: total prefetches across all 138 sessions (31 hits vs 40 extra
+             read-only calls).
 
-Usage: render.py [out.gif] [results.jsonl]
+Usage: render.py [out.gif] [summary.json]
 """
 import argparse
 import json
@@ -18,13 +18,8 @@ import subprocess
 import tempfile
 from PIL import Image, ImageDraw, ImageFont
 
-DEFAULT_RESULTS = "eval/live/results/2026-12-08-github-default-model.jsonl"
-# Exact /speculate totals across all 18 sessions of that run
-# (recorded in docs/design/local-learning-benchmark.md).
-TOTAL_SESSIONS = 18
-PREFETCH_HITS = 14
-PREFETCH_EXTRA = 10
-TOTAL_PREFETCHES = PREFETCH_HITS + PREFETCH_EXTRA  # 24
+DEFAULT_SUMMARY = "eval/live/results/2026-12-08-suite-improve-prediction.summary.json"
+TOTAL_SESSIONS = 138
 
 S = 2
 W, H = 820, 312
@@ -37,7 +32,6 @@ BG = (13, 17, 23)
 CARD = (19, 24, 32)
 BORDER = (36, 43, 54)
 TRACK = (28, 34, 44)
-DOT_EMPTY = (31, 38, 49)
 
 FG = (240, 244, 248)
 SUB = (145, 154, 166)
@@ -46,35 +40,19 @@ MUTED = (96, 106, 120)
 AMBER = (232, 152, 66)
 AMBER_DIM = (176, 120, 58)
 GREEN = (52, 211, 153)
-GREEN_BG = (17, 50, 39)
-GREEN_BORDER = (34, 99, 75)
 CORAL = (224, 108, 117)
 
 
-def load_metrics(jsonl_path):
-    rows = [json.loads(line) for line in open(jsonl_path)]
-    held = [r for r in rows if r.get("phase") == "held"]
-    off_tot = [sum(c["ms"] for c in r["calls"] if c["tool"].startswith("mcp__")) for r in held if not r["on"]]
-    on_tot = [sum(c["ms"] for c in r["calls"] if c["tool"].startswith("mcp__")) for r in held if r["on"]]
-    off_hit = [
-        c["ms"]
-        for r in held
-        if not r["on"]
-        for c in r["calls"]
-        if c["tool"] == "mcp__github__issue_read" and c["input"].get("method") == "get"
-    ]
-    on_hit = [
-        c["ms"]
-        for r in held
-        if r["on"]
-        for c in r["calls"]
-        if c["tool"] == "mcp__github__issue_read" and c["input"].get("method") == "get"
-    ]
+def load_metrics(summary_path):
+    rows = json.load(open(summary_path))
+    active = [r for r in rows if r.get("n_pairs") and r.get("started", 0) > 0]
     return {
-        "off_ms": statistics.median(off_tot),
-        "on_ms": statistics.median(on_tot),
-        "hit_off_ms": statistics.median(off_hit),
-        "hit_on_ms": statistics.median(on_hit),
+        "off_ms": statistics.median(r["mcp_wait_off"] for r in active),
+        "on_ms": statistics.median(r["mcp_wait_on"] for r in active),
+        "fu_off_ms": statistics.median(r["followup_off"] for r in active),
+        "fu_on_ms": statistics.median(r["followup_on"] for r in active),
+        "hits": sum(r.get("served", 0) for r in rows),
+        "extra": sum(r.get("wasted", 0) for r in rows),
     }
 
 
@@ -144,11 +122,11 @@ def fmt_ms(ms):
     return f"{int(ms + 0.5):,} ms"
 
 
-def draw_frame(elapsed_ms, metrics, finished):
-    off_ms = metrics["off_ms"]
-    on_ms = metrics["on_ms"]
-    hit_off = metrics["hit_off_ms"]
-    hit_on = metrics["hit_on_ms"]
+def draw_frame(elapsed_ms, m, finished):
+    off_ms, on_ms = m["off_ms"], m["on_ms"]
+    fu_off, fu_on = m["fu_off_ms"], m["fu_on_ms"]
+    hits, extra = m["hits"], m["extra"]
+    total_prefetches = hits + extra
     pct_saved = round((1.0 - on_ms / off_ms) * 100)
     progress = min(1.0, elapsed_ms / off_ms) if off_ms > 0 else 1.0
 
@@ -160,47 +138,47 @@ def draw_frame(elapsed_ms, metrics, finished):
 
     # Minimal header
     tw(d, 24, 29, "Speculate", F_TITLE, FG, anchor="lm")
-    tw(d, W - 24, 29, f"GitHub MCP · {TOTAL_SESSIONS} real Claude Code sessions", F_SUB, SUB, anchor="rm")
+    tw(d, W - 24, 29, f"v1.2.0 · {TOTAL_SESSIONS} real Claude Code sessions", F_SUB, SUB, anchor="rm")
 
-    # Two side-by-side panels
+    # Two balanced side-by-side cards
     top, bot = 54, H - 20
-    left_box = (18, top, 468, bot)
-    right_box = (484, top, W - 18, bot)
+    left_box = (18, top, 444, bot)
+    right_box = (460, top, W - 18, bot)
     rr(d, left_box, 10, CARD, outline=BORDER, width=1)
     rr(d, right_box, 10, CARD, outline=BORDER, width=1)
 
-    # ================= LEFT PANEL: MCP WAIT (1x REAL SPEED) =================
-    lx0, lx1 = left_box[0] + 24, left_box[2] - 24
-    bar_w = lx1 - lx0
     bar_h = 16
+    y1 = top + 64
+    y2 = top + 126
 
-    tw(d, lx0, top + 24, "MCP WAIT", F_KICKER, MUTED, anchor="lm")
+    # ================= LEFT CARD: MCP WAIT (1x REAL SPEED) =================
+    lx0, lx1 = left_box[0] + 24, left_box[2] - 24
+    lbar_w = lx1 - lx0
+
+    tw(d, lx0, top + 24, "MCP WAIT (MEDIAN)", F_KICKER, MUTED, anchor="lm")
     tw(d, lx1, top + 24, "1× real speed", F_SMALL, MUTED, anchor="rm")
 
     cur_off = min(elapsed_ms, off_ms)
     cur_on = min(elapsed_ms, on_ms)
     off_done = elapsed_ms >= off_ms
-    on_done = elapsed_ms >= on_ms
 
     # Without bar
-    y1 = top + 64
     tw(d, lx0, y1, "Without", F_LABEL, SUB, anchor="lm")
     tw(d, lx1, y1, fmt_ms(cur_off), F_NUM, AMBER if off_done else AMBER_DIM, anchor="rm")
     rr(d, (lx0, y1 + 14, lx1, y1 + 14 + bar_h), 5, TRACK)
     if cur_off > 0:
-        w_off = max(10, bar_w * (cur_off / off_ms))
+        w_off = max(10, lbar_w * (cur_off / off_ms))
         rr(d, (lx0, y1 + 14, lx0 + w_off, y1 + 14 + bar_h), 5, AMBER)
 
     # With Speculate bar
-    y2 = top + 126
     tw(d, lx0, y2, "With Speculate", F_LABEL, FG, anchor="lm")
     tw(d, lx1, y2, fmt_ms(cur_on), F_NUM, GREEN, anchor="rm")
     rr(d, (lx0, y2 + 14, lx1, y2 + 14 + bar_h), 5, TRACK)
     if cur_on > 0:
-        w_on = max(10, bar_w * (cur_on / off_ms))
+        w_on = max(10, lbar_w * (cur_on / off_ms))
         rr(d, (lx0, y2 + 14, lx0 + w_on, y2 + 14 + bar_h), 5, GREEN)
 
-    # Bottom takeaway inside left panel
+    # Bottom stat inside left card
     d.line([(px(lx0), px(bot - 58)), (px(lx1), px(bot - 58))], fill=(29, 36, 47), width=px(1))
     live_pct = round((1.0 - on_ms / cur_off) * 100) if cur_off > on_ms else 0
     if finished or off_done:
@@ -208,50 +186,46 @@ def draw_frame(elapsed_ms, metrics, finished):
     pct_col = GREEN if live_pct > 0 else MUTED
     tw(d, lx0, bot - 29, f"-{live_pct}%", F_BIG, pct_col, anchor="lm")
     pct_w = F_BIG.getlength(f"-{live_pct}%") / S
-    tw(d, lx0 + pct_w + 8, bot - 26, "wait", F_STAT, SUB if live_pct > 0 else MUTED, anchor="lm")
+    tw(d, lx0 + pct_w + 8, bot - 26, "total", F_STAT, SUB if live_pct > 0 else MUTED, anchor="lm")
     if finished or off_done:
-        tw(d, lx1, bot - 26, f"hit: {int(hit_off + 0.5):,} → {int(hit_on + 0.5)} ms", F_SMALL, SUB, anchor="rm")
+        tw(d, lx1, bot - 26, f"follow-up: {int(fu_off + 0.5)} → {int(fu_on + 0.5)} ms", F_SMALL, SUB, anchor="rm")
 
-    # ================= RIGHT PANEL: PREFETCH TRADEOFF (24 DOTS) =================
+    # ================= RIGHT CARD: PREFETCH TRADEOFF =================
     rx0, rx1 = right_box[0] + 24, right_box[2] - 24
+    rbar_w = rx1 - rx0
+    max_count = max(hits, extra)
+
     tw(d, rx0, top + 24, "PREFETCHES", F_KICKER, MUTED, anchor="lm")
-    tw(d, rx1, top + 24, f"{TOTAL_PREFETCHES} total", F_SMALL, MUTED, anchor="rm")
+    tw(d, rx1, top + 24, f"{total_prefetches} total", F_SMALL, MUTED, anchor="rm")
 
-    # 3 rows x 8 columns = 24 circles
-    cols, rows_n = 8, 3
-    dot_d = 18
-    grid_w = rx1 - rx0
-    gap_x = (grid_w - cols * dot_d) / (cols - 1)
-    gap_y = 14
-    gy0 = top + 64
+    cur_hits = hits if finished else int(round(progress * hits))
+    cur_extra = extra if finished else int(round(progress * extra))
 
-    lit = TOTAL_PREFETCHES if finished else int(round(progress * TOTAL_PREFETCHES))
-    lit_hits = min(lit, PREFETCH_HITS)
-    lit_extra = max(0, lit - PREFETCH_HITS)
+    # Hits bar
+    tw(d, rx0, y1, "Hits", F_LABEL, FG, anchor="lm")
+    tw(d, rx1, y1, f"{cur_hits}", F_NUM, GREEN, anchor="rm")
+    rr(d, (rx0, y1 + 14, rx1, y1 + 14 + bar_h), 5, TRACK)
+    if cur_hits > 0:
+        wh = max(10, rbar_w * (cur_hits / max_count))
+        rr(d, (rx0, y1 + 14, rx0 + wh, y1 + 14 + bar_h), 5, GREEN)
 
-    for idx in range(TOTAL_PREFETCHES):
-        r = idx // cols
-        c = idx % cols
-        cx0 = rx0 + c * (dot_d + gap_x)
-        cy0 = gy0 + r * (dot_d + gap_y)
-        if idx < lit:
-            col = GREEN if idx < PREFETCH_HITS else CORAL
-        else:
-            col = DOT_EMPTY
-        d.ellipse([px(cx0), px(cy0), px(cx0 + dot_d), px(cy0 + dot_d)], fill=col)
+    # Extra reads bar
+    tw(d, rx0, y2, "Extra reads", F_LABEL, SUB, anchor="lm")
+    tw(d, rx1, y2, f"{cur_extra}", F_NUM, CORAL, anchor="rm")
+    rr(d, (rx0, y2 + 14, rx1, y2 + 14 + bar_h), 5, TRACK)
+    if cur_extra > 0:
+        we = max(10, rbar_w * (cur_extra / max_count))
+        rr(d, (rx0, y2 + 14, rx0 + we, y2 + 14 + bar_h), 5, CORAL)
 
-    # Bottom counts inside right panel
+    # Bottom counts inside right card
     d.line([(px(rx0), px(bot - 58)), (px(rx1), px(bot - 58))], fill=(29, 36, 47), width=px(1))
-
-    # Hits count
-    tw(d, rx0, bot - 29, f"{lit_hits}", F_BIG, GREEN, anchor="lm")
-    hw = F_BIG.getlength(f"{lit_hits}") / S
+    tw(d, rx0, bot - 29, f"{cur_hits}", F_BIG, GREEN, anchor="lm")
+    hw = F_BIG.getlength(f"{cur_hits}") / S
     tw(d, rx0 + hw + 8, bot - 26, "hits", F_STAT, SUB, anchor="lm")
 
-    # Extra reads count (right side)
-    mid_x = rx0 + 130
-    tw(d, mid_x, bot - 29, f"{lit_extra}", F_BIG, CORAL if lit_extra > 0 else MUTED, anchor="lm")
-    ew = F_BIG.getlength(f"{lit_extra}") / S
+    mid_x = rx0 + 126
+    tw(d, mid_x, bot - 29, f"{cur_extra}", F_BIG, CORAL if cur_extra > 0 else MUTED, anchor="lm")
+    ew = F_BIG.getlength(f"{cur_extra}") / S
     tw(d, mid_x + ew + 8, bot - 26, "extra reads", F_STAT, SUB, anchor="lm")
 
     return im
@@ -259,12 +233,12 @@ def draw_frame(elapsed_ms, metrics, finished):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("out", nargs="?", default="docs/assets/tradeoff.gif")
-    ap.add_argument("results", nargs="?", default=DEFAULT_RESULTS)
+    ap.add_argument("out", nargs="?", default="docs/assets/v12-benchmark.gif")
+    ap.add_argument("summary", nargs="?", default=DEFAULT_SUMMARY)
     args = ap.parse_args()
 
-    metrics = load_metrics(args.results)
-    end_ms = metrics["off_ms"]
+    m = load_metrics(args.summary)
+    end_ms = m["off_ms"]
 
     out_path = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -282,7 +256,7 @@ def main():
         paths = []
         for i, (ms, fin, dur) in enumerate(schedule):
             p = os.path.join(tmp, f"{i:04d}.png")
-            draw_frame(ms, metrics, fin).save(p)
+            draw_frame(ms, m, fin).save(p)
             paths.append((p, dur))
 
         list_txt = os.path.join(tmp, "list.txt")
@@ -301,8 +275,8 @@ def main():
         )
         print(
             f"wrote {out_path} ({os.path.getsize(out_path):,} bytes, {len(paths)} frames, {W}x{H}) "
-            f"off={metrics['off_ms']:.0f}ms on={metrics['on_ms']:.0f}ms "
-            f"hit={metrics['hit_off_ms']:.0f}->{metrics['hit_on_ms']:.0f}ms"
+            f"total={m['off_ms']:.0f}->{m['on_ms']:.0f}ms fu={m['fu_off_ms']:.0f}->{m['fu_on_ms']:.0f}ms "
+            f"hits={m['hits']} extra={m['extra']}"
         )
     finally:
         shutil.rmtree(tmp)

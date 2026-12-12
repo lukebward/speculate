@@ -8,7 +8,7 @@
 
 Speculate is a zero-config Claude Code plugin that learns your read-only MCP patterns, prefetches the likely next read while Claude is thinking, and returns the exact result immediately when Claude asks for it. No proxy, no wrapped server configs, no extra credentials.
 
-![Real GitHub MCP benchmark across 18 Claude Code sessions at 1x speed: median MCP wait drops 52% from 2,397 ms to 1,152 ms (predicted read 1,464 ms to 10 ms), with 14 prefetch hits and 10 extra read-only calls](docs/assets/tradeoff.gif)
+![Real v1.2.0 benchmark across 138 Claude Code sessions at 1x speed: median MCP wait drops 21% from 1,746 ms to 1,388 ms (follow-up calls 875 ms to 328 ms), with 31 prefetch hits and 40 extra read-only calls](docs/assets/v12-benchmark.gif)
 
 ## Install
 
@@ -48,17 +48,20 @@ claude --plugin-dir ./speculate
 
 ## Benchmarks
 
-Paired OFF vs ON sessions in Claude Code across four live hosted MCP servers (medians of 3 held-out runs per workflow):
+Measured in Claude Code (`v1.2.0`, 138 sessions across 12 workflows + adversarial control, 4 held-out OFF/ON pairs each):
 
-| Server | Workflow | Wait (OFF → ON) | Saved |
-| --- | --- | ---: | ---: |
-| **GitHub** | `URL → issue_read` | 1,486 ms → **9 ms** | **-99%** |
-| **GitHub** | `list_issues → issue_read` | 1,376 ms → **410 ms** | **-70%** |
-| **Microsoft Learn** | `docs_search → docs_fetch` | 281 ms → **10 ms** | **-96%** |
-| **OpenAI Docs** | `search_docs → fetch_doc` | 96 ms → **9 ms** | **-91%** |
-| **Nuxt Docs** | `list-blog-posts → get-blog-post` | 75 ms → **9 ms** | **-89%** |
+| Server & workflow | Total MCP wait (OFF → ON) | Follow-up wait (OFF → ON) | Hits / extra reads |
+| --- | ---: | ---: | ---: |
+| **GitHub** · PR URL → read | 1,810 → **833 ms** (-54%) | 937 → **641 ms** | 8 / 11 |
+| **GitHub** · list PRs → read | 1,982 → **1,366 ms** (-31%) | 1,136 → **17 ms** | 5 / 18 |
+| **GitHub** · search issues → read | 2,467 → **1,409 ms** (-43%) | 1,406 → **556 ms** | 3 / 1 |
+| **GitHub** · dir → README | 2,240 → **1,598 ms** (-29%) | 1,176 → **322 ms** | 4 / 2 |
+| **GitHub** · list commits → get | 1,486 → 1,647 ms (+11%) | 813 → 816 ms | 1 / 3 |
+| **Notion** · search → fetch | 1,329 → **862 ms** (-35%) | 454 → **12 ms** | 5 / 0 |
+| **Google Drive** · search → read | 1,682 → **1,428 ms** (-15%) | 582 → **334 ms** | 3 / 0 |
+| **Slack** · search → thread | 782 → **695 ms** (-11%) | 264 → **145 ms** | 2 / 4 |
 
-*17 of 18 prefetches served (1 wasted). Actual savings depend on upstream latency and repeated workflows. See [benchmark methodology & full results](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for per-run data, connector benchmarks, and offline eval.*
+*Four additional workflows (Metabase, Context7, DeepWiki, Cloudflare Docs) stayed at 0 prefetches by design; an adversarial mixed-read control made 1 unused prefetch. Total across all 138 sessions: **31 hits, 40 extra read-only calls**. Session wall time did not measurably change (dominated by model time). See [benchmark methodology & full results](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for full data, earlier public-server runs, and limits.*
 
 ## How it works
 
