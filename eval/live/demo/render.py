@@ -1,140 +1,296 @@
 #!/usr/bin/env python3
-"""Render an event log from record.py into a side-by-side GIF at real speed.
+"""Render the live MCP benchmark results as a real-speed animated GIF.
 
-Each tool call is a row with a bar that grows for as long as the call is
-waiting, so the difference between a network round trip and a prefetched
-result is visible without reading numbers. All times come from the log.
+Each row replays the median measured wait time (Without vs With Speculate)
+at 1x real speed on a shared 0..1,500 ms axis so the difference between a
+network round trip (~1.5 s) and a prefetched result (~9 ms) is felt directly.
 
-Usage: render.py events.jsonl out.gif
+Data source: paired OFF/ON Claude Code sessions against 4 live hosted MCP
+servers (see docs/design/local-learning-benchmark.md).
+
+Usage: render.py [out.gif] [--preview-dir DIR]
 """
-import json, os, shutil, subprocess, sys, tempfile, textwrap
+import argparse
+import os
+import shutil
+import subprocess
+import tempfile
 from PIL import Image, ImageDraw, ImageFont
 
-LOG, OUT = sys.argv[1], sys.argv[2]
-S = 2                                   # supersample, downscaled by ffmpeg
-W, PW, PAD = 1000, 500, 22              # final px: canvas, pane width, padding
-FPS, HOLD = 12.5, 4.0
-BAR_MS, BAR_W = 1200, 250               # bar full scale
-SERVED_MS = 100                         # below this a call cannot have been a network round trip
-FD = os.path.expanduser("~/.local/share/fonts/JetBrainsMonoNerd/")
-def F(name, px): return ImageFont.truetype(FD + f"JetBrainsMonoNerdFont{name}.ttf", px * S)
-f_title, f_label, f_big = F("-Bold", 17), F("-Bold", 13), F("-Bold", 26)
-f_mono, f_monob, f_small, f_text = F("Mono-Regular", 14), F("Mono-Bold", 14), F("Mono-Regular", 12), F("Propo-Regular", 13)
-BG, PANE, LINE = (13, 15, 20), (20, 23, 31), (38, 42, 54)
-FG, DIM, FAINT = (226, 229, 235), (139, 146, 163), (84, 90, 106)
-AMBER, GREEN, BLUE, TRACK = (245, 166, 35), (52, 211, 153), (110, 168, 254), (32, 36, 47)
+# Real paired held-out medians from docs/design/local-learning-benchmark.md
+ROWS = [
+    ("GitHub", "URL -> issue_read", 1486, 8.7),
+    ("GitHub", "list_issues -> issue_read", 1376, 410.0),
+    ("Microsoft Learn", "docs_search -> docs_fetch", 281, 10.0),
+    ("OpenAI Docs", "search_docs -> fetch_doc", 96, 8.9),
+    ("Nuxt Docs", "list-blog-posts -> get-blog-post", 75, 8.5),
+]
 
-rows = [json.loads(l) for l in open(LOG)]
-meta, events = rows[0], rows[1:]
-done = {s: next(e["t"] for e in events if e["side"] == s and e["kind"] == "done") for s in ("off", "on")}
-end_t = max(done.values())
-max_calls = max(sum(1 for e in events if e["side"] == s and e["kind"] == "call") for s in ("off", "on"))
-TEXT_LINES, ROW_H = 5, 50
-TOP = 92
-PANE_H = 46 + max_calls * ROW_H + 14 + TEXT_LINES * 19 + 16 + 62
-H = TOP + PANE_H + 44
+S = 2  # 2x supersample, downscaled with lanczos
+W, H = 880, 386
+FPS = 25
+LEAD_S = 0.32
+HOLD_S = 3.60
+MAX_MS = 1500
+END_MS = max(r[2] for r in ROWS)  # 1,486 ms
 
-
-def state(side, t):
-    calls, text, by_id = [], "", {}
-    for e in events:
-        if e["side"] != side or e["t"] > t: continue
-        if e["kind"] == "call":
-            c = dict(name=e["name"], method=e["args"].get("method"), start=e["t"], end=None); by_id[e["id"]] = c; calls.append(c)
-        elif e["kind"] == "result": by_id[e["id"]]["end"] = e["t"]
-        elif e["kind"] == "text": text += e["text"]
-    return calls, text
+# Palette (GitHub dark-friendly slate)
+BG = (13, 17, 23)
+CARD = (19, 24, 32)
+BORDER = (36, 43, 54)
+GRID = (30, 36, 46)
+TRACK = (28, 34, 44)
+FG = (240, 244, 248)
+SUB = (145, 154, 166)
+MUTED = (92, 101, 114)
+AMBER = (232, 152, 66)
+AMBER_DIM = (182, 124, 62)
+GREEN = (52, 211, 153)
+BADGE_BG = (17, 50, 39)
+BADGE_BORDER = (34, 99, 75)
+PLAYHEAD = (180, 192, 208)
 
 
-def tw(d, xy, s, font, fill, anchor="la"):
-    d.text((xy[0] * S, xy[1] * S), s, font=font, fill=fill, anchor=anchor)
+def load_sans(px, weight="Regular"):
+    candidates = [
+        "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",
+        "/usr/share/fonts/abattis-cantarell-vf-fonts/Cantarell-VF.otf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            font = ImageFont.truetype(path, px * S)
+            try:
+                font.set_variation_by_name(weight)
+            except Exception:
+                pass
+            return font
+    return ImageFont.load_default()
 
 
-def rr(d, box, r, fill):
-    d.rounded_rectangle([v * S for v in box], radius=r * S, fill=fill)
+def load_mono(px, bold=False):
+    jb_dir = os.path.expanduser("~/.local/share/fonts/JetBrainsMonoNerd/")
+    candidates = [
+        jb_dir + ("JetBrainsMonoNerdFontMono-Bold.ttf" if bold else "JetBrainsMonoNerdFontMono-Regular.ttf"),
+        jb_dir + ("JetBrainsMonoNerdFont-Bold.ttf" if bold else "JetBrainsMonoNerdFont-Regular.ttf"),
+        "/usr/share/fonts/adwaita-mono-fonts/" + ("AdwaitaMono-Bold.ttf" if bold else "AdwaitaMono-Regular.ttf"),
+        "/usr/share/fonts/truetype/dejavu/" + ("DejaVuSansMono-Bold.ttf" if bold else "DejaVuSansMono.ttf"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, px * S)
+    return ImageFont.load_default()
 
 
-def pane(d, side, x0, t):
-    accent = GREEN if side == "on" else AMBER
-    calls, text = state(side, t)
-    fin = t >= done[side]
-    rr(d, (x0 + 8, TOP, x0 + PW - 8, TOP + PANE_H), 10, PANE)
-    x, y, xr = x0 + PAD, TOP + 16, x0 + PW - PAD
-    tw(d, (x, y), "WITH SPECULATE" if side == "on" else "WITHOUT SPECULATE", f_label, accent)
-    waiting = any(c["end"] is None for c in calls)
-    status = "done" if fin else "waiting on GitHub" if waiting else "writing" if text.strip() else "thinking"
-    if not fin: status += "." * (1 + int(t * 2.5) % 3)
-    tw(d, (xr, y), status, f_small, accent if fin else DIM, "ra")
-    y += 30
-    spans, cur = sorted((c["start"], c["end"] if c["end"] is not None else t) for c in calls), None
-    wait_ms = 0.0  # wall time with at least one call outstanding (parallel calls are not double counted)
-    for a, b in spans:
-        if cur is None or a > cur[1]:
-            if cur: wait_ms += (cur[1] - cur[0]) * 1000
-            cur = [a, b]
-        else: cur[1] = max(cur[1], b)
-    if cur: wait_ms += (cur[1] - cur[0]) * 1000
-    for i in range(max_calls):
-        if i < len(calls):
-            c = calls[i]
-            ms = ((c["end"] if c["end"] is not None else t) - c["start"]) * 1000
-            served = c["end"] is not None and ms < SERVED_MS
-            color = GREEN if served else AMBER
-            d.ellipse([(x) * S, (y + 5) * S, (x + 8) * S, (y + 13) * S], fill=BLUE)
-            tw(d, (x + 16, y), c["name"], f_monob, FG)
-            if c["method"]: tw(d, (x + 16 + f_monob.getlength(c["name"] + " ") / S, y), c["method"], f_mono, DIM)
-            by = y + 25
-            rr(d, (x + 16, by, x + 16 + BAR_W, by + 8), 4, TRACK)
-            bw = max(8, min(BAR_W, BAR_W * ms / BAR_MS))
-            rr(d, (x + 16, by, x + 16 + bw, by + 8), 4, color)
-            label = f"{ms:,.0f} ms"
-            tw(d, (x + 16 + BAR_W + 12, by - 6), label, f_monob if c["end"] is not None else f_mono, color)
-            if served:
-                tw(d, (x + 16 + BAR_W + 12 + f_monob.getlength(label + " ") / S, by - 5), "prefetched", f_small, GREEN)
-        y += ROW_H
-    y += 14
-    lines = textwrap.wrap(" ".join(text.replace("**", "").replace("`", "").replace("#", "").split()), 54)
-    more = len(lines) > TEXT_LINES
-    for i, ln in enumerate(lines[:TEXT_LINES]):
-        if more and i == TEXT_LINES - 1: ln = ln[:50].rstrip() + " …"
-        tw(d, (x, y + i * 19), ln, f_text, DIM)
-    y += TEXT_LINES * 19 + 16
-    d.line([(x) * S, y * S, xr * S, y * S], fill=LINE, width=S)
-    y += 14
-    tw(d, (x, y - 2), "TOOL WAIT", f_small, FAINT); tw(d, (x, y + 14), f"{wait_ms:,.0f} ms", f_big, accent)
-    tw(d, (xr, y - 2), "SESSION", f_small, FAINT, "ra")
-    tw(d, (xr, y + 14), f"{min(t, done[side]):.1f} s", f_big, FG if fin else DIM, "ra")
+F_TITLE = load_sans(17, "Bold")
+F_SUB = load_sans(12, "Regular")
+F_LEGEND = load_sans(12, "Medium")
+F_SERVER = load_sans(13, "SemiBold")
+F_WORKFLOW = load_mono(11, bold=False)
+F_AXIS = load_mono(10, bold=False)
+F_NUM = load_mono(12, bold=False)
+F_NUM_BOLD = load_mono(12, bold=True)
+F_CLOCK = load_mono(13, bold=True)
+F_BADGE = load_mono(11, bold=True)
+F_FOOT = load_sans(11, "Regular")
 
 
-def frame(t):
-    im = Image.new("RGB", (W * S, H * S), BG); d = ImageDraw.Draw(im)
-    tw(d, (PAD + 8, 18), "Speculate", f_title, AMBER)
-    tw(d, (W - PAD - 8, 22), "two real Claude Code sessions, started together, real speed", f_small, DIM, "ra")
-    rr(d, (8, 48, W - 8, 82), 8, PANE)
-    p = meta["prompt"]; room = 108
-    tw(d, (PAD + 8, 56), ">", f_monob, BLUE)
-    tw(d, (PAD + 26, 56), p if len(p) <= room else p[:room - 1] + "…", f_mono, FG)
-    pane(d, "off", 0, t); pane(d, "on", PW, t)
-    tw(d, (PAD + 8, H - 30), f"Claude {meta['model'].title()} · GitHub's hosted MCP server · a pull request neither session had seen", f_small, FAINT)
+def px(v):
+    return int(round(v * S))
+
+
+def tw(d, x, y, text, font, fill, anchor="la"):
+    d.text((px(x), px(y)), text, font=font, fill=fill, anchor=anchor)
+
+
+def rr(d, box, r, fill, outline=None, width=1):
+    d.rounded_rectangle(
+        [px(v) for v in box],
+        radius=px(r),
+        fill=fill,
+        outline=outline,
+        width=px(width) if outline else 0,
+    )
+
+
+def fmt_ms(ms):
+    return f"{int(ms + 0.5):,}"
+
+
+def draw_frame(elapsed_ms, finished):
+    im = Image.new("RGB", (W * S, H * S), BG)
+    d = ImageDraw.Draw(im)
+
+    # Outer frame card
+    rr(d, (1, 1, W - 1, H - 1), 12, BG, outline=BORDER, width=1)
+
+    # Header
+    tw(d, 26, 30, "Speculate", F_TITLE, FG, anchor="lm")
+    title_w = F_TITLE.getlength("Speculate") / S
+    tw(d, 26 + title_w + 12, 31, "Live MCP wait · 1× real speed", F_SUB, SUB, anchor="lm")
+
+    # Legend + live clock (top right)
+    clock_x = W - 26
+    clock_str = f"{min(elapsed_ms, END_MS):,.0f} ms"
+    tw(d, clock_x, 31, clock_str, F_CLOCK, FG if finished else SUB, anchor="rm")
+
+    # Legend dots left of clock
+    leg_x = clock_x - 98
+    tw(d, leg_x, 31, "With Speculate", F_LEGEND, SUB, anchor="rm")
+    dot2_x = leg_x - F_LEGEND.getlength("With Speculate") / S - 10
+    d.ellipse([px(dot2_x - 4), px(27), px(dot2_x + 4), px(35)], fill=GREEN)
+
+    leg1_x = dot2_x - 20
+    tw(d, leg1_x, 31, "Without", F_LEGEND, SUB, anchor="rm")
+    dot1_x = leg1_x - F_LEGEND.getlength("Without") / S - 10
+    d.ellipse([px(dot1_x - 4), px(27), px(dot1_x + 4), px(35)], fill=AMBER)
+
+    # Chart panel
+    chart_top = 60
+    chart_bot = 342
+    rr(d, (18, chart_top, W - 18, chart_bot), 10, CARD, outline=BORDER, width=1)
+
+    # Column geometry
+    label_x = 34
+    bar_x0 = 278
+    bar_w = 330
+    bar_x1 = bar_x0 + bar_w
+    num_x = bar_x1 + 16
+    badge_xr = W - 34
+
+    # Axis labels + vertical gridlines
+    axis_y = chart_top + 14
+    grid_top = chart_top + 32
+    grid_bot = chart_bot - 14
+    for tick in (0, 500, 1000, 1500):
+        tx = bar_x0 + bar_w * (tick / MAX_MS)
+        d.line([(px(tx), px(grid_top)), (px(tx), px(grid_bot))], fill=GRID, width=px(1))
+        lbl = "0" if tick == 0 else f"{tick:,} ms"
+        anchor = "la" if tick == 0 else ("ra" if tick == 1500 else "ma")
+        tw(d, tx, axis_y, lbl, F_AXIS, MUTED, anchor=anchor)
+
+    # Rows
+    row_top0 = chart_top + 42
+    row_h = 48
+    bar_h = 8
+    bar_gap = 6
+
+    for idx, (server, workflow, off_ms, on_ms) in enumerate(ROWS):
+        ry = row_top0 + idx * row_h
+
+        # Subtle row separator
+        if idx > 0:
+            d.line([(px(32), px(ry - 6)), (px(W - 32), px(ry - 6))], fill=(25, 31, 41), width=px(1))
+
+        # Server & workflow label
+        tw(d, label_x, ry + 2, server, F_SERVER, FG)
+        wf_display = workflow.replace("->", "→")
+        tw(d, label_x, ry + 21, wf_display, F_WORKFLOW, SUB)
+
+        # Bar tracks
+        by_off = ry + 6
+        by_on = by_off + bar_h + bar_gap
+        rr(d, (bar_x0, by_off, bar_x1, by_off + bar_h), 4, TRACK)
+        rr(d, (bar_x0, by_on, bar_x1, by_on + bar_h), 4, TRACK)
+
+        # Current animated durations
+        cur_off = min(elapsed_ms, off_ms)
+        cur_on = min(elapsed_ms, on_ms)
+
+        if cur_off > 0:
+            w_off = max(6, bar_w * (cur_off / MAX_MS))
+            rr(d, (bar_x0, by_off, bar_x0 + w_off, by_off + bar_h), 4, AMBER)
+
+        if cur_on > 0:
+            w_on = max(8, bar_w * (cur_on / MAX_MS))
+            rr(d, (bar_x0, by_on, bar_x0 + w_on, by_on + bar_h), 4, GREEN)
+
+        # Right-side readout: off -> on ms (vertically centered with bars)
+        row_mid = by_off + bar_h + bar_gap / 2
+        off_done = elapsed_ms >= off_ms
+        on_done = elapsed_ms >= on_ms
+        if elapsed_ms > 0:
+            off_txt = f"{fmt_ms(cur_off)}"
+            on_txt = f"{fmt_ms(cur_on)} ms"
+            tw(d, num_x + 42, row_mid, off_txt, F_NUM, AMBER if off_done else AMBER_DIM, anchor="rm")
+            tw(d, num_x + 54, row_mid, "→", F_NUM, MUTED, anchor="mm")
+            tw(d, num_x + 66, row_mid, on_txt, F_NUM_BOLD if on_done else F_NUM, GREEN, anchor="lm")
+
+        # Reduction badge (appears as soon as row finishes)
+        if off_done:
+            pct = round((1.0 - on_ms / off_ms) * 100)
+            b_txt = f"-{pct}%"
+            bw = 52
+            bh = 22
+            bx0 = badge_xr - bw
+            by0 = row_mid - bh / 2
+            rr(d, (bx0, by0, badge_xr, by0 + bh), 6, BADGE_BG, outline=BADGE_BORDER, width=1)
+            tw(d, bx0 + bw / 2, row_mid, b_txt, F_BADGE, GREEN, anchor="mm")
+
+    # Playhead during live sweep
+    if 0 < elapsed_ms < END_MS:
+        px_x = bar_x0 + bar_w * (elapsed_ms / MAX_MS)
+        d.line([(px(px_x), px(grid_top)), (px(px_x), px(grid_bot))], fill=PLAYHEAD, width=px(1))
+
+    # Minimal footer
+    tw(d, 26, H - 27, "Paired Claude Code runs on 4 live hosted MCP servers (medians)", F_FOOT, MUTED)
+    tw(d, W - 26, H - 27, "17 / 18 prefetches served", F_FOOT, SUB, anchor="ra")
+
     return im
 
 
-tmp = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(OUT)))
-n = int(end_t * FPS) + 2
-times = [i / FPS for i in range(n)]
-listing = []
-for i, t in enumerate(times):
-    path = os.path.join(tmp, f"{i:05d}.png"); frame(t).save(path)
-    listing.append((path, HOLD if i == n - 1 else 1 / FPS))
-with open(os.path.join(tmp, "list.txt"), "w") as f:
-    for p, dur in listing: f.write(f"file '{p}'\nduration {dur:.3f}\n")
-    f.write(f"file '{listing[-1][0]}'\n")
-pal = os.path.join(tmp, "pal.png")
-base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "list.txt")]
-sc = f"scale={W}:-1:flags=lanczos"
-subprocess.run(base + ["-vf", f"{sc},palettegen=max_colors=96:stats_mode=diff", pal], check=True)
-subprocess.run(base + ["-i", pal, "-lavfi", f"{sc}[x];[x][1:v]paletteuse=dither=none", "-fps_mode", "vfr", OUT], check=True)
-shutil.copy(listing[-1][0], OUT.replace(".gif", "-last.png"))
-shutil.copy(listing[int(n * 0.45)][0], OUT.replace(".gif", "-mid.png"))
-shutil.rmtree(tmp)
-print("frames", n, "done", done, "size", os.path.getsize(OUT), "px", W, H)
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out", nargs="?", default="docs/assets/demo.gif")
+    ap.add_argument("--preview-dir", default=None)
+    args = ap.parse_args()
+
+    out_path = os.path.abspath(args.out)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    tmp = tempfile.mkdtemp(dir=os.path.dirname(out_path))
+
+    try:
+        # Build frame schedule:
+        # 1) Brief lead-in at 0 ms
+        # 2) Real-speed frames from 40 ms to END_MS at FPS (40 ms/frame)
+        # 3) Clean finished frame held for HOLD_S
+        schedule = [(0.0, False, LEAD_S)]
+        step_ms = 1000.0 / FPS
+        t_ms = step_ms
+        while t_ms < END_MS:
+            schedule.append((t_ms, False, 1.0 / FPS))
+            t_ms += step_ms
+        schedule.append((float(END_MS), True, HOLD_S))
+
+        paths = []
+        for i, (ms, fin, dur) in enumerate(schedule):
+            p = os.path.join(tmp, f"{i:04d}.png")
+            draw_frame(ms, fin).save(p)
+            paths.append((p, dur))
+
+        if args.preview_dir:
+            os.makedirs(args.preview_dir, exist_ok=True)
+            for tag, idx in [("start", 0), ("early", 2), ("mid", len(paths) // 2), ("end", len(paths) - 1)]:
+                shutil.copy(paths[idx][0], os.path.join(args.preview_dir, f"{tag}.png"))
+
+        list_txt = os.path.join(tmp, "list.txt")
+        with open(list_txt, "w") as f:
+            for p, dur in paths:
+                f.write(f"file '{p}'\nduration {dur:.4f}\n")
+            f.write(f"file '{paths[-1][0]}'\n")
+
+        pal = os.path.join(tmp, "pal.png")
+        base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list_txt]
+        sc = f"scale={W}:-1:flags=lanczos"
+        subprocess.run(base + ["-vf", f"{sc},palettegen=max_colors=96:stats_mode=diff", pal], check=True)
+        subprocess.run(
+            base + ["-i", pal, "-lavfi", f"{sc}[x];[x][1:v]paletteuse=dither=none", "-fps_mode", "vfr", out_path],
+            check=True,
+        )
+        print(f"wrote {out_path} ({os.path.getsize(out_path):,} bytes, {len(paths)} frames, {W}x{H})")
+    finally:
+        shutil.rmtree(tmp)
+
+
+if __name__ == "__main__":
+    main()

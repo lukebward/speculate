@@ -124,15 +124,13 @@ Context7's follow-up carries a free-text query, Metabase's a nested object
 argument, and DeepWiki sends no `readOnlyHint`: none is predicted, by design
 or not yet.
 
-The README's demo GIF is a recording, not a mock-up: `eval/live/demo/record.py`
-starts one session with Speculate off and one with it on at the same instant
-and logs each stream event with its wall-clock time, and
-`eval/live/demo/render.py` plays that log back at real speed
-(`eval/live/demo/recording.jsonl` is the committed take). Three takes were
-recorded on unseen pull requests; the one shown is the take in which both
-sessions made the same two calls. In it the first read returns in 11 ms
-instead of 952 ms, time with a call outstanding falls from 1,163 ms to 597 ms,
-and the sessions finish at 12.4 s and 11.7 s.
+The README's benchmark GIF (`docs/assets/demo.gif`) is rendered by
+`eval/live/demo/render.py` directly from the live hosted MCP paired medians
+above, replaying each workflow's wait time (OFF vs ON) at 1× real speed on a
+shared 0–1,500 ms axis. `eval/live/demo/record.py` and
+`eval/live/demo/recording.jsonl` also capture a single paired live GitHub PR
+session (11 ms vs 952 ms on the first read; 597 ms vs 1,163 ms combined tool
+wait; 11.7 s vs 12.4 s wall clock).
 
 ## Maintained instruments
 
