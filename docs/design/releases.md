@@ -803,3 +803,24 @@ On the same suite, served calls rose from 18 to 31 and unused prefetches per
 served call fell from 1.78 to 1.29. Session wall time did not measurably
 change. After upgrading, `/speculate forget` clears learning that v1.1.1 left
 stuck.
+
+## v1.2.1 (2026-12-12)
+
+- **Chaining, one step ahead (`src/speculator.ts`, `src/predictor.ts`).** When a
+  prefetched result lands, what usually follows it is prefetched at once,
+  without waiting for the agent to claim the first result. Agents often ask
+  for a record and its details in the same turn, which left no time to fetch
+  the second. A chained result is never chained from again; only a
+  transition's first-choice arguments, seen at least twice, are chained; and
+  chained prefetches are accounted under their own `chain:` rule, so their
+  waste cannot mute the rule they borrow.
+
+Measured on "summarize this pull request" from a URL, 16 unseen pull requests,
+paired OFF/ON per build from an empty store: the files read was served from
+the cache in 9 of 16 sessions (v1.2.0: 0 of 16), and median tool wait per
+session with Speculate on fell from 776 ms to 24 ms. Prefetches started were
+equal (54 each; 30 unused against 28), because v1.2.0 already made the same
+call, too late to be useful. Session wall time did not change. On the other
+eight predicted workflows of the manual suite (94 sessions per build) the
+difference was within noise; in that smaller run the pull-request workflow
+left 14 prefetches unused against 7.
