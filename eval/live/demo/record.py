@@ -1,64 +1,81 @@
 #!/usr/bin/env python3
-"""Record two real interactive Claude Code sessions (Speculate OFF | ON) side by side.
+"""Record two real headless Claude Code sessions (Speculate off | on) started
+together, as a timestamped event log for render.py.
 
-Both run in tmux panes started at the same instant; each pane is snapshotted
-(with ANSI colors) every ~100 ms with wall-clock timestamps. Output: a
-frames.jsonl consumed by render.py. Nothing is staged: what is captured is
-what the TUI drew, when it drew it.
+Every event carries wall-clock seconds since the shared start. Nothing is
+staged: the log is what each session's stream emitted, when it emitted it.
 
 Usage: record.py OUT.jsonl "PROMPT" "ALLOWED,TOOLS" [MODEL]
-Env:   BENCH_CWD (dir with the MCP server), BENCH_PLUGIN_DIR (local build for
-       the ON pane; otherwise the installed plugin is toggled).
+Env:   BENCH_CWD (dir where the MCP server is registered), BENCH_PLUGIN_DIR
+       (local build for the ON side; otherwise the installed plugin is toggled).
 """
-import json, os, shlex, subprocess, sys, time
+import json, os, subprocess, sys, threading, time
 
-SESSION = "specdemo"
-COLS, ROWS = 92, 30
+OUT, PROMPT, TOOLS = sys.argv[1], sys.argv[2], sys.argv[3]
+MODEL = sys.argv[4] if len(sys.argv) > 4 else "haiku"
 CWD = os.environ.get("BENCH_CWD", os.getcwd())
 PLUGIN_DIR = os.environ.get("BENCH_PLUGIN_DIR")
-OUT, PROMPT, TOOLS = sys.argv[1], sys.argv[2], sys.argv[3]
-MODEL = sys.argv[4] if len(sys.argv) > 4 else ""
-MAX_S = 90
+KEEP = ("method", "owner", "repo", "pullNumber", "issue_number", "path", "sha", "perPage", "query")
+lock, events = threading.Lock(), []
 
 
-def tmux(*a):
-    return subprocess.run(["tmux", *a], capture_output=True, text=True).stdout
+def command(on):
+    if PLUGIN_DIR:
+        plug = ["--settings", json.dumps({"enabledPlugins": {"speculate@speculate": False}})]
+        if on: plug += ["--plugin-dir", PLUGIN_DIR]
+    else:
+        plug = ["--settings", json.dumps({"enabledPlugins": {"speculate@speculate": on}})]
+    return ["claude", "-p", PROMPT, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            *plug, "--allowedTools", TOOLS, "--disallowedTools", "Bash,Edit,Write,WebFetch,WebSearch,Agent",
+            "--permission-mode", "default", "--model", MODEL]
 
 
-def cmd(on):
-    # Each pane runs live.py: a real headless session printing its events live.
-    here = os.path.dirname(os.path.abspath(__file__))
-    parts = [os.path.join(here, "venv/bin/python"), os.path.join(here, "live.py"),
-             "on" if on else "off", PROMPT, TOOLS] + ([MODEL] if MODEL else [])
-    return f"cd {shlex.quote(CWD)} && clear && " + " ".join(shlex.quote(p) for p in parts)
+def emit(t0, side, kind, **kw):
+    with lock: events.append(dict(t=round(time.monotonic() - t0, 3), side=side, kind=kind, **kw))
 
 
-tmux("kill-session", "-t", SESSION)
-tmux("new-session", "-d", "-s", SESSION, "-x", str(COLS * 2 + 1), "-y", str(ROWS), "bash", "--norc")
-tmux("split-window", "-h", "-t", SESSION, "-l", str(COLS), "bash", "--norc")
-tmux("set-option", "-t", SESSION, "status", "off")
-time.sleep(0.5)
-left, right = tmux("list-panes", "-t", SESSION, "-F", "#{pane_id}").split()[:2]
-# Type the command in both panes, then press Enter in both back to back.
-tmux("send-keys", "-t", left, "-l", cmd(False))
-tmux("send-keys", "-t", right, "-l", cmd(True))
-time.sleep(0.5)
+def run(side, t0):
+    p = subprocess.Popen(command(side == "on"), cwd=CWD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True)
+    pending, streamed = set(), False
+    for line in p.stdout:
+        try: ev = json.loads(line)
+        except Exception: continue
+        if not isinstance(ev, dict): continue
+        if ev.get("type") == "stream_event":
+            d = (ev.get("event") or {}).get("delta") or {}
+            if d.get("type") == "text_delta" and d.get("text"):
+                streamed = True; emit(t0, side, "text", text=d["text"])
+            continue
+        msg = ev.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        for c in content if isinstance(content, list) else []:
+            if not isinstance(c, dict): continue
+            if c.get("type") == "tool_use" and str(c.get("name", "")).startswith("mcp__"):
+                pending.add(c["id"])
+                args = {k: v for k, v in (c.get("input") or {}).items() if k in KEEP}
+                emit(t0, side, "call", id=c["id"], name=c["name"].split("__")[-1], args=args)
+            elif c.get("type") == "tool_result" and c.get("tool_use_id") in pending:
+                pending.discard(c["tool_use_id"])
+                emit(t0, side, "result", id=c["tool_use_id"], error=bool(c.get("is_error")))
+        if ev.get("type") == "result":
+            if not streamed and isinstance(ev.get("result"), str): emit(t0, side, "text", text=ev["result"])
+            emit(t0, side, "done", ok=not ev.get("is_error"))
+    p.wait()
+
+
 t0 = time.monotonic()
-tmux("send-keys", "-t", left, "Enter"); tmux("send-keys", "-t", right, "Enter")
-
+threads = [threading.Thread(target=run, args=(s, t0)) for s in ("off", "on")]
+for th in threads: th.start()
+for th in threads: th.join()
+events.sort(key=lambda e: e["t"])
 with open(OUT, "w") as f:
-    last, idle_since = None, None
-    while time.monotonic() - t0 < MAX_S:
-        t = time.monotonic() - t0
-        a = tmux("capture-pane", "-e", "-p", "-t", left)
-        b = tmux("capture-pane", "-e", "-p", "-t", right)
-        f.write(json.dumps({"t": round(t, 3), "off": a, "on": b}) + "\n")
-        if (a, b) == last:
-            idle_since = idle_since if idle_since is not None else t
-            if t > 15 and t - idle_since > 8: break  # both settled
-        else:
-            idle_since = None
-        last = (a, b)
-        time.sleep(0.1)
-tmux("kill-session", "-t", SESSION)
-print("recorded", OUT)
+    f.write(json.dumps({"kind": "meta", "prompt": PROMPT, "model": MODEL}) + "\n")
+    for e in events: f.write(json.dumps(e) + "\n")
+for side in ("off", "on"):
+    starts = {e["id"]: e for e in events if e["side"] == side and e["kind"] == "call"}
+    for e in events:
+        if e["side"] == side and e["kind"] == "result":
+            s = starts[e["id"]]
+            print(side, s["name"], s["args"].get("method", ""), f"{(e['t'] - s['t']) * 1000:.0f} ms")
+    print(side, "done at", [e["t"] for e in events if e["side"] == side and e["kind"] == "done"])

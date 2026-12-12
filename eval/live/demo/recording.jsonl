@@ -1,0 +1,346 @@
+{"kind": "meta", "prompt": "Summarize this pull request and the files it changes: https://github.com/fastapi/fastapi/pull/16895", "model": "haiku"}
+{"t": 4.749, "side": "on", "kind": "call", "id": "toolu_01RJQjaxa2Jg5D3TesXsF5Pq", "name": "pull_request_read", "args": {"method": "get", "owner": "fastapi", "repo": "fastapi", "pullNumber": 16895}}
+{"t": 4.76, "side": "on", "kind": "result", "id": "toolu_01RJQjaxa2Jg5D3TesXsF5Pq", "error": false}
+{"t": 4.952, "side": "off", "kind": "call", "id": "toolu_01VTkupAiK6LYvDziawNDtGG", "name": "pull_request_read", "args": {"method": "get", "owner": "fastapi", "repo": "fastapi", "pullNumber": 16895}}
+{"t": 5.027, "side": "on", "kind": "call", "id": "toolu_01RaWt1nbo9tWWwRdzJXm7So", "name": "pull_request_read", "args": {"method": "get_files", "owner": "fastapi", "repo": "fastapi", "pullNumber": 16895}}
+{"t": 5.254, "side": "off", "kind": "call", "id": "toolu_01L1QVV2hjUboiRxiCCEAHfr", "name": "pull_request_read", "args": {"method": "get_files", "owner": "fastapi", "repo": "fastapi", "pullNumber": 16895}}
+{"t": 5.613, "side": "on", "kind": "result", "id": "toolu_01RaWt1nbo9tWWwRdzJXm7So", "error": false}
+{"t": 5.904, "side": "off", "kind": "result", "id": "toolu_01VTkupAiK6LYvDziawNDtGG", "error": false}
+{"t": 6.115, "side": "off", "kind": "result", "id": "toolu_01L1QVV2hjUboiRxiCCEAHfr", "error": false}
+{"t": 7.849, "side": "on", "kind": "text", "text": "**"}
+{"t": 7.87, "side": "on", "kind": "text", "text": "PR #16895: Get"}
+{"t": 7.891, "side": "on", "kind": "text", "text": " rid of `pull_request"}
+{"t": 7.913, "side": "on", "kind": "text", "text": "_target` trigger in G"}
+{"t": 7.935, "side": "on", "kind": "text", "text": "H workflows** (open"}
+{"t": 7.956, "side": "on", "kind": "text", "text": ", by Y"}
+{"t": 7.977, "side": "on", "kind": "text", "text": "uriiMotov, lab"}
+{"t": 7.999, "side": "on", "kind": "text", "text": "e"}
+{"t": 8.02, "side": "on", "kind": "text", "text": "led `internal`)\n\n**"}
+{"t": 8.042, "side": "on", "kind": "text", "text": "Why:** GitHub"}
+{"t": 8.064, "side": "on", "kind": "text", "text": " has started blocking workflows"}
+{"t": 8.086, "side": "on", "kind": "text", "text": " that use the"}
+{"t": 8.107, "side": "on", "kind": "text", "text": " `pull_request_target`"}
+{"t": 8.128, "side": "on", "kind": "text", "text": " trigger by"}
+{"t": 8.15, "side": "on", "kind": "text", "text": " default. The PR remov"}
+{"t": 8.171, "side": "on", "kind": "text", "text": "es that trigger from the"}
+{"t": 8.193, "side": "on", "kind": "text", "text": " repo's work"}
+{"t": 8.214, "side": "on", "kind": "text", "text": "flows, either"}
+{"t": 8.235, "side": "on", "kind": "text", "text": " de"}
+{"t": 8.257, "side": "on", "kind": "text", "text": "leting them"}
+{"t": 8.278, "side": "on", "kind": "text", "text": " or replacing the"}
+{"t": 8.3, "side": "on", "kind": "text", "text": " trigger with a cron sch"}
+{"t": 8.322, "side": "on", "kind": "text", "text": "edule."}
+{"t": 8.343, "side": "on", "kind": "text", "text": " The description"}
+{"t": 8.364, "side": "on", "kind": "text", "text": " says the"}
+{"t": 8.386, "side": "on", "kind": "text", "text": " chang"}
+{"t": 8.407, "side": "on", "kind": "text", "text": "es were appl"}
+{"t": 8.428, "side": "on", "kind": "text", "text": "ied with Codex.\n\n**"}
+{"t": 8.45, "side": "on", "kind": "text", "text": "Files changed (5 files"}
+{"t": 8.472, "side": "on", "kind": "text", "text": ", +"}
+{"t": 8.493, "side": "on", "kind": "text", "text": "43 / \u221254):**"}
+{"t": 8.514, "side": "on", "kind": "text", "text": "\n\n-"}
+{"t": 8.536, "side": "on", "kind": "text", "text": " **`.github/workflows"}
+{"t": 8.557, "side": "on", "kind": "text", "text": "/add-to-project.y"}
+{"t": 8.579, "side": "on", "kind": "text", "text": "ml`** (deleted):"}
+{"t": 8.6, "side": "on", "kind": "text", "text": " This"}
+{"t": 8.622, "side": "on", "kind": "text", "text": " workflow added P"}
+{"t": 8.643, "side": "on", "kind": "text", "text": "Rs and"}
+{"t": 8.665, "side": "on", "kind": "text", "text": " issues to the org"}
+{"t": 8.686, "side": "on", "kind": "text", "text": " project"}
+{"t": 8.707, "side": "on", "kind": "text", "text": " board. It ran on `p"}
+{"t": 8.73, "side": "on", "kind": "text", "text": "ull_request_target` and `"}
+{"t": 8.751, "side": "on", "kind": "text", "text": "issues`"}
+{"t": 8.772, "side": "on", "kind": "text", "text": ".\n- **`.github/"}
+{"t": 8.794, "side": "on", "kind": "text", "text": "workflows/actions.l"}
+{"t": 8.815, "side": "on", "kind": "text", "text": "ock`**: Removes"}
+{"t": 8.837, "side": "on", "kind": "text", "text": " the `actions/add-to"}
+{"t": 8.858, "side": "on", "kind": "text", "text": "-project@v2.0."}
+{"t": 8.88, "side": "on", "kind": "text", "text": "1` p"}
+{"t": 8.902, "side": "on", "kind": "text", "text": "in,"}
+{"t": 8.923, "side": "on", "kind": "text", "text": " since n"}
+{"t": 8.944, "side": "on", "kind": "text", "text": "othing uses it"}
+{"t": 8.966, "side": "on", "kind": "text", "text": " now"}
+{"t": 8.987, "side": "on", "kind": "text", "text": ".\n- **`.github/"}
+{"t": 9.009, "side": "on", "kind": "text", "text": "workflows/detect-con"}
+{"t": 9.031, "side": "on", "kind": "text", "text": "flicts.yml`**"}
+{"t": 9.034, "side": "off", "kind": "text", "text": "**"}
+{"t": 9.052, "side": "on", "kind": "text", "text": " "}
+{"t": 9.055, "side": "off", "kind": "text", "text": "PR #16895: \""}
+{"t": 9.073, "side": "on", "kind": "text", "text": "(\"Conflict detector\""}
+{"t": 9.076, "side": "off", "kind": "text", "text": "Get rid of `pull"}
+{"t": 9.094, "side": "on", "kind": "text", "text": "): Replaces `pull"}
+{"t": 9.098, "side": "off", "kind": "text", "text": "_request_target` trigger"}
+{"t": 9.116, "side": "on", "kind": "text", "text": "_request_target` (syn"}
+{"t": 9.12, "side": "off", "kind": "text", "text": " in GH workflows\""}
+{"t": 9.137, "side": "on", "kind": "text", "text": "chronize)"}
+{"t": 9.141, "side": "off", "kind": "text", "text": "** ("}
+{"t": 9.159, "side": "on", "kind": "text", "text": " with an"}
+{"t": 9.162, "side": "off", "kind": "text", "text": "open"}
+{"t": 9.181, "side": "on", "kind": "text", "text": " hourly cron ("}
+{"t": 9.184, "side": "off", "kind": "text", "text": ", by @YuriiM"}
+{"t": 9.202, "side": "on", "kind": "text", "text": "`16 * * * *`"}
+{"t": 9.206, "side": "off", "kind": "text", "text": "otov, labeled `intern"}
+{"t": 9.223, "side": "on", "kind": "text", "text": "). It"}
+{"t": 9.228, "side": "off", "kind": "text", "text": "al`)\n\n**Why:"}
+{"t": 9.245, "side": "on", "kind": "text", "text": " still runs on `push`."}
+{"t": 9.249, "side": "off", "kind": "text", "text": "** GitHub has"}
+{"t": 9.266, "side": "on", "kind": "text", "text": "\n- **`.github/work"}
+{"t": 9.271, "side": "off", "kind": "text", "text": " begun blocking work"}
+{"t": 9.288, "side": "on", "kind": "text", "text": "flows/guard-depend"}
+{"t": 9.291, "side": "off", "kind": "text", "text": "flows that use"}
+{"t": 9.309, "side": "on", "kind": "text", "text": "encies.yml`**:"}
+{"t": 9.313, "side": "off", "kind": "text", "text": " the"}
+{"t": 9.331, "side": "on", "kind": "text", "text": " Replaces the"}
+{"t": 9.335, "side": "off", "kind": "text", "text": " `pull_request_target`"}
+{"t": 9.352, "side": "on", "kind": "text", "text": " `pull_request_target`"}
+{"t": 9.358, "side": "off", "kind": "text", "text": " trigger, so the PR"}
+{"t": 9.374, "side": "on", "kind": "text", "text": " trigger with"}
+{"t": 9.38, "side": "off", "kind": "text", "text": " removes that trigger from the"}
+{"t": 9.395, "side": "on", "kind": "text", "text": " an hourly cron (`"}
+{"t": 9.4, "side": "off", "kind": "text", "text": " rep"}
+{"t": 9.417, "side": "on", "kind": "text", "text": "27 * * * *`)."}
+{"t": 9.424, "side": "off", "kind": "text", "text": "o's GitHub"}
+{"t": 9.439, "side": "on", "kind": "text", "text": " The script chang"}
+{"t": 9.443, "side": "off", "kind": "text", "text": " Actions workflows. It chang"}
+{"t": 9.46, "side": "on", "kind": "text", "text": "es from ac"}
+{"t": 9.465, "side": "off", "kind": "text", "text": "es 5"}
+{"t": 9.482, "side": "on", "kind": "text", "text": "ting on the"}
+{"t": 9.485, "side": "off", "kind": "text", "text": " files:"}
+{"t": 9.503, "side": "on", "kind": "text", "text": " one"}
+{"t": 9.506, "side": "off", "kind": "text", "text": " +"}
+{"t": 9.525, "side": "on", "kind": "text", "text": " triggering PR to listing"}
+{"t": 9.528, "side": "off", "kind": "text", "text": "43 /"}
+{"t": 9.545, "side": "on", "kind": "text", "text": " all"}
+{"t": 9.549, "side": "off", "kind": "text", "text": " -"}
+{"t": 9.567, "side": "on", "kind": "text", "text": " open PRs against"}
+{"t": 9.57, "side": "off", "kind": "text", "text": "54 "}
+{"t": 9.588, "side": "on", "kind": "text", "text": " `master`. For each P"}
+{"t": 9.593, "side": "off", "kind": "text", "text": "lines across 5 commits"}
+{"t": 9.61, "side": "on", "kind": "text", "text": "R from a non-member"}
+{"t": 9.614, "side": "off", "kind": "text", "text": ".\n\n**Changes by"}
+{"t": 9.632, "side": "on", "kind": "text", "text": " ("}
+{"t": 9.635, "side": "off", "kind": "text", "text": " file:"}
+{"t": 9.653, "side": "on", "kind": "text", "text": "not `MEMBER`"}
+{"t": 9.657, "side": "off", "kind": "text", "text": "**\n\n-"}
+{"t": 9.674, "side": "on", "kind": "text", "text": "/`OWNER`,"}
+{"t": 9.678, "side": "off", "kind": "text", "text": " **`.github/workflows"}
+{"t": 9.695, "side": "on", "kind": "text", "text": " and"}
+{"t": 9.7, "side": "off", "kind": "text", "text": "/add-to-project.y"}
+{"t": 9.717, "side": "on", "kind": "text", "text": " not `dependabot[b"}
+{"t": 9.722, "side": "off", "kind": "text", "text": "ml`** (de"}
+{"t": 9.739, "side": "on", "kind": "text", "text": "ot]`) that"}
+{"t": 9.743, "side": "off", "kind": "text", "text": "leted): This"}
+{"t": 9.76, "side": "on", "kind": "text", "text": " touches `pyproject."}
+{"t": 9.764, "side": "off", "kind": "text", "text": " workflow added new"}
+{"t": 9.781, "side": "on", "kind": "text", "text": "toml` or `uv."}
+{"t": 9.786, "side": "off", "kind": "text", "text": " issues and"}
+{"t": 9.803, "side": "on", "kind": "text", "text": "lock`, it comments,"}
+{"t": 9.807, "side": "off", "kind": "text", "text": " PRs to the org"}
+{"t": 9.824, "side": "on", "kind": "text", "text": " closes the PR, and log"}
+{"t": 9.828, "side": "off", "kind": "text", "text": " project"}
+{"t": 9.846, "side": "on", "kind": "text", "text": "s the"}
+{"t": 9.851, "side": "off", "kind": "text", "text": " board. The PR removes it"}
+{"t": 9.868, "side": "on", "kind": "text", "text": " result.\n- **`.github"}
+{"t": 9.872, "side": "off", "kind": "text", "text": " entirely.\n- **`"}
+{"t": 9.889, "side": "on", "kind": "text", "text": "/workflows/issue-"}
+{"t": 9.893, "side": "off", "kind": "text", "text": ".github/workflows/act"}
+{"t": 9.91, "side": "on", "kind": "text", "text": "manager.yml`**:"}
+{"t": 9.915, "side": "off", "kind": "text", "text": "ions.lock`**:"}
+{"t": 9.932, "side": "on", "kind": "text", "text": " Dr"}
+{"t": 9.936, "side": "off", "kind": "text", "text": " Removes the `actions/add"}
+{"t": 9.953, "side": "on", "kind": "text", "text": "ops the"}
+{"t": 9.958, "side": "off", "kind": "text", "text": "-to-project@v2."}
+{"t": 9.976, "side": "on", "kind": "text", "text": " `issue_comment` tr"}
+{"t": 9.979, "side": "off", "kind": "text", "text": "0.1` entry,"}
+{"t": 9.997, "side": "on", "kind": "text", "text": "igger and the `pull_"}
+{"t": 10.001, "side": "off", "kind": "text", "text": " since n"}
+{"t": 10.018, "side": "on", "kind": "text", "text": "request_target` ("}
+{"t": 10.022, "side": "off", "kind": "text", "text": "othing uses it anymore"}
+{"t": 10.039, "side": "on", "kind": "text", "text": "labeled) trigger."}
+{"t": 10.044, "side": "off", "kind": "text", "text": ".\n- **`.github/"}
+{"t": 10.061, "side": "on", "kind": "text", "text": " It still"}
+{"t": 10.065, "side": "off", "kind": "text", "text": "workflows/issue-man"}
+{"t": 10.082, "side": "on", "kind": "text", "text": " runs on"}
+{"t": 10.087, "side": "off", "kind": "text", "text": "ager.yml`**:"}
+{"t": 10.104, "side": "on", "kind": "text", "text": " the da"}
+{"t": 10.108, "side": "off", "kind": "text", "text": " Drops the"}
+{"t": 10.125, "side": "on", "kind": "text", "text": "ily "}
+{"t": 10.13, "side": "off", "kind": "text", "text": " `issue_comment` and"}
+{"t": 10.147, "side": "on", "kind": "text", "text": "22"}
+{"t": 10.152, "side": "off", "kind": "text", "text": " `pull_request_target`"}
+{"t": 10.169, "side": "on", "kind": "text", "text": ":13 cron,"}
+{"t": 10.173, "side": "off", "kind": "text", "text": " (labeled) triggers"}
+{"t": 10.189, "side": "on", "kind": "text", "text": " the"}
+{"t": 10.194, "side": "off", "kind": "text", "text": ". It keeps the da"}
+{"t": 10.212, "side": "on", "kind": "text", "text": " `issues` labeled event"}
+{"t": 10.216, "side": "off", "kind": "text", "text": "ily cron and"}
+{"t": 10.233, "side": "on", "kind": "text", "text": ", and `workflow_d"}
+{"t": 10.238, "side": "off", "kind": "text", "text": " the `issues: labeled"}
+{"t": 10.254, "side": "on", "kind": "text", "text": "ispatch`.\n\n**"}
+{"t": 10.259, "side": "off", "kind": "text", "text": "` trigger, plus `"}
+{"t": 10.275, "side": "on", "kind": "text", "text": "Things to check before"}
+{"t": 10.281, "side": "off", "kind": "text", "text": "workflow_dispatch"}
+{"t": 10.297, "side": "on", "kind": "text", "text": " merging:**\n\n1"}
+{"t": 10.302, "side": "off", "kind": "text", "text": "`.\n- **`.github"}
+{"t": 10.318, "side": "on", "kind": "text", "text": ". **`guard-depend"}
+{"t": 10.324, "side": "off", "kind": "text", "text": "/workflows/detect-"}
+{"t": 10.34, "side": "on", "kind": "text", "text": "encies` beh"}
+{"t": 10.345, "side": "off", "kind": "text", "text": "conflicts.yml`"}
+{"t": 10.361, "side": "on", "kind": "text", "text": "avior change.** It"}
+{"t": 10.367, "side": "off", "kind": "text", "text": "** ("}
+{"t": 10.384, "side": "on", "kind": "text", "text": " used"}
+{"t": 10.388, "side": "off", "kind": "text", "text": "Conflict detector): Repl"}
+{"t": 10.404, "side": "on", "kind": "text", "text": " to check"}
+{"t": 10.41, "side": "off", "kind": "text", "text": "aces `pull_request_"}
+{"t": 10.426, "side": "on", "kind": "text", "text": " only P"}
+{"t": 10.431, "side": "off", "kind": "text", "text": "target` (synchronize)"}
+{"t": 10.447, "side": "on", "kind": "text", "text": "Rs when"}
+{"t": 10.453, "side": "off", "kind": "text", "text": " with an hourly cron ("}
+{"t": 10.468, "side": "on", "kind": "text", "text": " they"}
+{"t": 10.474, "side": "off", "kind": "text", "text": "`16 * * * *`"}
+{"t": 10.491, "side": "on", "kind": "text", "text": " were opened or updated. It"}
+{"t": 10.496, "side": "off", "kind": "text", "text": "). It"}
+{"t": 10.512, "side": "on", "kind": "text", "text": " now checks every open PR h"}
+{"t": 10.517, "side": "off", "kind": "text", "text": " still runs on `push`."}
+{"t": 10.533, "side": "on", "kind": "text", "text": "ourly. That"}
+{"t": 10.539, "side": "off", "kind": "text", "text": "\n- **`.github/work"}
+{"t": 10.554, "side": "on", "kind": "text", "text": " means exist"}
+{"t": 10.561, "side": "off", "kind": "text", "text": "flows/guard-depend"}
+{"t": 10.576, "side": "on", "kind": "text", "text": "ing open"}
+{"t": 10.582, "side": "off", "kind": "text", "text": "encies.yml`**:"}
+{"t": 10.597, "side": "on", "kind": "text", "text": " non-member PRs that tou"}
+{"t": 10.603, "side": "off", "kind": "text", "text": " This is the subst"}
+{"t": 10.619, "side": "on", "kind": "text", "text": "ch dependency files will be au"}
+{"t": 10.625, "side": "off", "kind": "text", "text": "antive change. It"}
+{"t": 10.64, "side": "on", "kind": "text", "text": "to-closed on the next run"}
+{"t": 10.646, "side": "off", "kind": "text", "text": " repl"}
+{"t": 10.661, "side": "on", "kind": "text", "text": ", not"}
+{"t": 10.669, "side": "off", "kind": "text", "text": "aces the per"}
+{"t": 10.683, "side": "on", "kind": "text", "text": " only new ones. The PR"}
+{"t": 10.689, "side": "off", "kind": "text", "text": "-PR trigger with an"}
+{"t": 10.704, "side": "on", "kind": "text", "text": "'s chec"}
+{"t": 10.712, "side": "off", "kind": "text", "text": " hourly cron (`27"}
+{"t": 10.726, "side": "on", "kind": "text", "text": "klist also"}
+{"t": 10.732, "side": "off", "kind": "text", "text": " * * * *`)."}
+{"t": 10.747, "side": "on", "kind": "text", "text": " leaves \"t"}
+{"t": 10.754, "side": "off", "kind": "text", "text": " Each run l"}
+{"t": 10.769, "side": "on", "kind": "text", "text": "ests added\" unchecked,"}
+{"t": 10.775, "side": "off", "kind": "text", "text": "ists all open PRs against `"}
+{"t": 10.79, "side": "on", "kind": "text", "text": " and"}
+{"t": 10.796, "side": "off", "kind": "text", "text": "master`, skips auth"}
+{"t": 10.812, "side": "on", "kind": "text", "text": " this"}
+{"t": 10.818, "side": "off", "kind": "text", "text": "ors who"}
+{"t": 10.834, "side": "on", "kind": "text", "text": " workflow has no t"}
+{"t": 10.839, "side": "off", "kind": "text", "text": " are b"}
+{"t": 10.855, "side": "on", "kind": "text", "text": "ests. En"}
+{"t": 10.86, "side": "off", "kind": "text", "text": "ot-"}
+{"t": 10.876, "side": "on", "kind": "text", "text": "for"}
+{"t": 10.882, "side": "off", "kind": "text", "text": "allowlisted ("}
+{"t": 10.897, "side": "on", "kind": "text", "text": "cement"}
+{"t": 10.903, "side": "off", "kind": "text", "text": "`dependabot[bot"}
+{"t": 10.92, "side": "on", "kind": "text", "text": " is del"}
+{"t": 10.925, "side": "off", "kind": "text", "text": "]`) or org"}
+{"t": 10.943, "side": "on", "kind": "text", "text": "ayed by up to an"}
+{"t": 10.947, "side": "off", "kind": "text", "text": " `"}
+{"t": 10.962, "side": "on", "kind": "text", "text": " hour.\n2. **"}
+{"t": 10.968, "side": "off", "kind": "text", "text": "MEMBER`/`"}
+{"t": 10.984, "side": "on", "kind": "text", "text": "L"}
+{"t": 10.989, "side": "off", "kind": "text", "text": "OWNER`, and for"}
+{"t": 11.005, "side": "on", "kind": "text", "text": "ost PR-"}
+{"t": 11.011, "side": "off", "kind": "text", "text": " ever"}
+{"t": 11.026, "side": "on", "kind": "text", "text": "event triggers.** The `"}
+{"t": 11.032, "side": "off", "kind": "text", "text": "yone else checks whether the"}
+{"t": 11.048, "side": "on", "kind": "text", "text": "issue-manager` change"}
+{"t": 11.054, "side": "off", "kind": "text", "text": " PR tou"}
+{"t": 11.069, "side": "on", "kind": "text", "text": " removes lab"}
+{"t": 11.075, "side": "off", "kind": "text", "text": "ches `pyproject.to"}
+{"t": 11.091, "side": "on", "kind": "text", "text": "eled"}
+{"t": 11.097, "side": "off", "kind": "text", "text": "ml` or `uv.l"}
+{"t": 11.113, "side": "on", "kind": "text", "text": "-PR handling, and"}
+{"t": 11.118, "side": "off", "kind": "text", "text": "ock`."}
+{"t": 11.134, "side": "on", "kind": "text", "text": " the project-"}
+{"t": 11.139, "side": "off", "kind": "text", "text": " Any P"}
+{"t": 11.155, "side": "on", "kind": "text", "text": "board automation is de"}
+{"t": 11.161, "side": "off", "kind": "text", "text": "R that does gets a comment"}
+{"t": 11.177, "side": "on", "kind": "text", "text": "leted. Both now"}
+{"t": 11.182, "side": "off", "kind": "text", "text": " pointing to G"}
+{"t": 11.198, "side": "on", "kind": "text", "text": " dep"}
+{"t": 11.204, "side": "off", "kind": "text", "text": "itHub Discussions and"}
+{"t": 11.219, "side": "on", "kind": "text", "text": "end on cron or are"}
+{"t": 11.226, "side": "off", "kind": "text", "text": " is closed autom"}
+{"t": 11.241, "side": "on", "kind": "text", "text": " g"}
+{"t": 11.247, "side": "off", "kind": "text", "text": "atically.\n\n**Things to"}
+{"t": 11.262, "side": "on", "kind": "text", "text": "one ent"}
+{"t": 11.269, "side": "off", "kind": "text", "text": " be"}
+{"t": 11.284, "side": "on", "kind": "text", "text": "irely,"}
+{"t": 11.29, "side": "off", "kind": "text", "text": " aware of:**\n\n- **"}
+{"t": 11.305, "side": "on", "kind": "text", "text": " so the"}
+{"t": 11.312, "side": "off", "kind": "text", "text": "Behavior change for"}
+{"t": 11.326, "side": "on", "kind": "text", "text": " project"}
+{"t": 11.333, "side": "off", "kind": "text", "text": " d"}
+{"t": 11.348, "side": "on", "kind": "text", "text": " board will"}
+{"t": 11.356, "side": "off", "kind": "text", "text": "ependency gu"}
+{"t": 11.369, "side": "on", "kind": "text", "text": " no longer get"}
+{"t": 11.376, "side": "off", "kind": "text", "text": "ar"}
+{"t": 11.391, "side": "on", "kind": "text", "text": " new PRs or"}
+{"t": 11.397, "side": "off", "kind": "text", "text": "ding:**"}
+{"t": 11.413, "side": "on", "kind": "text", "text": " issues automatically.\n3"}
+{"t": 11.419, "side": "off", "kind": "text", "text": " Previously a non-member's"}
+{"t": 11.433, "side": "on", "kind": "text", "text": ". **"}
+{"t": 11.44, "side": "off", "kind": "text", "text": " dependency-chang"}
+{"t": 11.455, "side": "on", "kind": "text", "text": "Coverage chec"}
+{"t": 11.462, "side": "off", "kind": "text", "text": "ing PR was closed imm"}
+{"t": 11.477, "side": "on", "kind": "text", "text": "kbox.** The PR"}
+{"t": 11.484, "side": "off", "kind": "text", "text": "ediately. Now it's"}
+{"t": 11.498, "side": "on", "kind": "text", "text": " marks \"Coverage st"}
+{"t": 11.505, "side": "off", "kind": "text", "text": " closed at"}
+{"t": 11.526, "side": "off", "kind": "text", "text": " the next hourly run, so"}
+{"t": 11.548, "side": "off", "kind": "text", "text": " there's up to an hour of"}
+{"t": 11.569, "side": "off", "kind": "text", "text": " latency. The check"}
+{"t": 11.574, "side": "on", "kind": "text", "text": "ays at 100%\" as"}
+{"t": 11.574, "side": "on", "kind": "text", "text": " checked."}
+{"t": 11.574, "side": "on", "kind": "text", "text": " That's"}
+{"t": 11.591, "side": "off", "kind": "text", "text": " also now"}
+{"t": 11.601, "side": "on", "kind": "text", "text": " consistent with a"}
+{"t": 11.606, "side": "on", "kind": "text", "text": " work"}
+{"t": 11.612, "side": "off", "kind": "text", "text": " sc"}
+{"t": 11.627, "side": "on", "kind": "text", "text": "flow-only change, which"}
+{"t": 11.633, "side": "off", "kind": "text", "text": "ans every open PR on"}
+{"t": 11.648, "side": "on", "kind": "text", "text": " do"}
+{"t": 11.655, "side": "off", "kind": "text", "text": " each run, not just the tri"}
+{"t": 11.67, "side": "on", "kind": "text", "text": "esn't tou"}
+{"t": 11.676, "side": "off", "kind": "text", "text": "ggering one.\n- **"}
+{"t": 11.692, "side": "on", "kind": "text", "text": "ch Python code."}
+{"t": 11.698, "side": "off", "kind": "text", "text": "Chec"}
+{"t": 11.706, "side": "on", "kind": "done", "ok": true}
+{"t": 11.719, "side": "off", "kind": "text", "text": "klist:**"}
+{"t": 11.74, "side": "off", "kind": "text", "text": " Coverage is "}
+{"t": 11.762, "side": "off", "kind": "text", "text": "ticked, but the tests box"}
+{"t": 11.783, "side": "off", "kind": "text", "text": " is"}
+{"t": 11.805, "side": "off", "kind": "text", "text": " unchecked and the"}
+{"t": 11.826, "side": "off", "kind": "text", "text": " PR ad"}
+{"t": 11.848, "side": "off", "kind": "text", "text": "ds no t"}
+{"t": 11.869, "side": "off", "kind": "text", "text": "ests. The workflows"}
+{"t": 11.891, "side": "off", "kind": "text", "text": " are YAML/"}
+{"t": 11.912, "side": "off", "kind": "text", "text": "JS, so it's un"}
+{"t": 11.934, "side": "off", "kind": "text", "text": "clear how they"}
+{"t": 11.955, "side": "off", "kind": "text", "text": "'d be t"}
+{"t": 11.977, "side": "off", "kind": "text", "text": "ested."}
+{"t": 11.998, "side": "off", "kind": "text", "text": "\n- **Min"}
+{"t": 12.02, "side": "off", "kind": "text", "text": "or body"}
+{"t": 12.041, "side": "off", "kind": "text", "text": " inconsistency:** The"}
+{"t": 12.063, "side": "off", "kind": "text", "text": " description"}
+{"t": 12.084, "side": "off", "kind": "text", "text": " says `issue-manager`"}
+{"t": 12.105, "side": "off", "kind": "text", "text": " will \""}
+{"t": 12.127, "side": "off", "kind": "text", "text": "still be run by cron daily"}
+{"t": 12.149, "side": "off", "kind": "text", "text": "\", but the diff keeps"}
+{"t": 12.17, "side": "off", "kind": "text", "text": " the `issues: labeled"}
+{"t": 12.191, "side": "off", "kind": "text", "text": "` trigger too, so the"}
+{"t": 12.213, "side": "off", "kind": "text", "text": " description is slightly incompl"}
+{"t": 12.234, "side": "off", "kind": "text", "text": "ete.\n- **Discl"}
+{"t": 12.256, "side": "off", "kind": "text", "text": "osure:** The PR body"}
+{"t": 12.277, "side": "off", "kind": "text", "text": " says the"}
+{"t": 12.299, "side": "off", "kind": "text", "text": " changes were appl"}
+{"t": 12.32, "side": "off", "kind": "text", "text": "ied with Codex (gp"}
+{"t": 12.342, "side": "off", "kind": "text", "text": "t-6 Astra)."}
+{"t": 12.379, "side": "off", "kind": "done", "ok": true}

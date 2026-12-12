@@ -1,121 +1,140 @@
 #!/usr/bin/env python3
-"""Render frames.jsonl (from record.py) into a real-time side-by-side GIF.
+"""Render an event log from record.py into a side-by-side GIF at real speed.
 
-Each pane snapshot is replayed through a pyte terminal emulator and drawn with
-Pillow. Frame durations are the real capture intervals. The only overlays are
-labels and a per-pane elapsed clock that stops when that pane last changed.
+Each tool call is a row with a bar that grows for as long as the call is
+waiting, so the difference between a network round trip and a prefetched
+result is visible without reading numbers. All times come from the log.
 
-Usage: render.py frames.jsonl out.gif "subtitle" ["footer note"] [start_s]
+Usage: render.py events.jsonl out.gif
 """
-import json, os, shutil, subprocess, sys, tempfile
-import pyte
+import json, os, shutil, subprocess, sys, tempfile, textwrap
 from PIL import Image, ImageDraw, ImageFont
 
-FR, OUT, SUB = sys.argv[1], sys.argv[2], sys.argv[3]
-NOTE = sys.argv[4] if len(sys.argv) > 4 else ""
-START = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0  # trim shell startup
-COLS, ROWS = 92, 30
-SHOW = int(os.environ.get("GIF_ROWS", ROWS))  # rows drawn (the pane itself stays ROWS tall)
-FONT_DIR = os.path.expanduser("~/.local/share/fonts/JetBrainsMonoNerd/")
-S = 2  # render at 2x, downscale for crisp text
-FS = 13 * S
-font = ImageFont.truetype(FONT_DIR + "JetBrainsMonoNerdFontMono-Regular.ttf", FS)
-bold = ImageFont.truetype(FONT_DIR + "JetBrainsMonoNerdFontMono-Bold.ttf", FS)
-hfont = ImageFont.truetype(FONT_DIR + "JetBrainsMonoNerdFontMono-Bold.ttf", 15 * S)
-sfont = ImageFont.truetype(FONT_DIR + "JetBrainsMonoNerdFontMono-Regular.ttf", 12 * S)
-CW = round(font.getlength("M")); CH = round(FS * 1.32)
-PAD = 14 * S; HDR = 58 * S; FTR = 30 * S; GAP = 2 * S
-PW = COLS * CW + 2 * PAD
-W = PW * 2 + GAP; H = HDR + SHOW * CH + 2 * PAD + FTR
-BG = (22, 24, 31); PANE = (16, 17, 23); FG = (220, 223, 228); DIM = (130, 136, 150)
-AMBER = (245, 166, 35); GREEN = (52, 211, 153)
-NAMED = {"black": (40, 42, 54), "red": (239, 83, 80), "green": (102, 187, 106), "brown": (229, 192, 123),
-         "yellow": (229, 192, 123), "blue": (97, 175, 239), "magenta": (198, 120, 221), "cyan": (86, 182, 194),
-         "white": (220, 223, 228)}
-BRIGHT = {"brightblack": (110, 116, 130), "brightred": (255, 120, 117), "brightgreen": (152, 230, 140),
-          "brightbrown": (255, 220, 140), "brightyellow": (255, 220, 140), "brightblue": (140, 200, 255),
-          "brightmagenta": (230, 160, 250), "brightcyan": (130, 220, 230), "brightwhite": (255, 255, 255)}
+LOG, OUT = sys.argv[1], sys.argv[2]
+S = 2                                   # supersample, downscaled by ffmpeg
+W, PW, PAD = 1000, 500, 22              # final px: canvas, pane width, padding
+FPS, HOLD = 12.5, 4.0
+BAR_MS, BAR_W = 1200, 250               # bar full scale
+SERVED_MS = 100                         # below this a call cannot have been a network round trip
+FD = os.path.expanduser("~/.local/share/fonts/JetBrainsMonoNerd/")
+def F(name, px): return ImageFont.truetype(FD + f"JetBrainsMonoNerdFont{name}.ttf", px * S)
+f_title, f_label, f_big = F("-Bold", 17), F("-Bold", 13), F("-Bold", 26)
+f_mono, f_monob, f_small, f_text = F("Mono-Regular", 14), F("Mono-Bold", 14), F("Mono-Regular", 12), F("Propo-Regular", 13)
+BG, PANE, LINE = (13, 15, 20), (20, 23, 31), (38, 42, 54)
+FG, DIM, FAINT = (226, 229, 235), (139, 146, 163), (84, 90, 106)
+AMBER, GREEN, BLUE, TRACK = (245, 166, 35), (52, 211, 153), (110, 168, 254), (32, 36, 47)
+
+rows = [json.loads(l) for l in open(LOG)]
+meta, events = rows[0], rows[1:]
+done = {s: next(e["t"] for e in events if e["side"] == s and e["kind"] == "done") for s in ("off", "on")}
+end_t = max(done.values())
+max_calls = max(sum(1 for e in events if e["side"] == s and e["kind"] == "call") for s in ("off", "on"))
+TEXT_LINES, ROW_H = 5, 50
+TOP = 92
+PANE_H = 46 + max_calls * ROW_H + 14 + TEXT_LINES * 19 + 16 + 62
+H = TOP + PANE_H + 44
 
 
-def col(c, default):
-    if c in NAMED: return NAMED[c]
-    if c in BRIGHT: return BRIGHT[c]
-    if isinstance(c, str) and len(c) == 6:
-        try: return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
-        except ValueError: pass
-    return default
+def state(side, t):
+    calls, text, by_id = [], "", {}
+    for e in events:
+        if e["side"] != side or e["t"] > t: continue
+        if e["kind"] == "call":
+            c = dict(name=e["name"], method=e["args"].get("method"), start=e["t"], end=None); by_id[e["id"]] = c; calls.append(c)
+        elif e["kind"] == "result": by_id[e["id"]]["end"] = e["t"]
+        elif e["kind"] == "text": text += e["text"]
+    return calls, text
 
 
-def screen(text):
-    sc = pyte.Screen(COLS, ROWS); st = pyte.Stream(sc)
-    st.feed(text.rstrip("\n").replace("\n", "\r\n"))
-    return sc
+def tw(d, xy, s, font, fill, anchor="la"):
+    d.text((xy[0] * S, xy[1] * S), s, font=font, fill=fill, anchor=anchor)
 
 
-def draw_pane(d, sc, x0, y0):
-    for y in range(SHOW):
-        row = sc.buffer[y]
-        for x in range(COLS):
-            ch = row[x]
-            fg = col(ch.fg, FG); bg = col(ch.bg, None)
-            if ch.reverse: fg, bg = (bg or PANE), fg
-            px, py = x0 + x * CW, y0 + y * CH
-            if bg: d.rectangle([px, py, px + CW - 1, py + CH - 1], fill=bg)
-            if ch.data.strip():
-                d.text((px, py + S), ch.data, font=bold if ch.bold else font, fill=fg)
+def rr(d, box, r, fill):
+    d.rounded_rectangle([v * S for v in box], radius=r * S, fill=fill)
 
 
-frames = [json.loads(l) for l in open(FR)]
-frames = [dict(fr, t=fr["t"] - START) for fr in frames if fr["t"] >= START]
+def pane(d, side, x0, t):
+    accent = GREEN if side == "on" else AMBER
+    calls, text = state(side, t)
+    fin = t >= done[side]
+    rr(d, (x0 + 8, TOP, x0 + PW - 8, TOP + PANE_H), 10, PANE)
+    x, y, xr = x0 + PAD, TOP + 16, x0 + PW - PAD
+    tw(d, (x, y), "WITH SPECULATE" if side == "on" else "WITHOUT SPECULATE", f_label, accent)
+    waiting = any(c["end"] is None for c in calls)
+    status = "done" if fin else "waiting on GitHub" if waiting else "writing" if text.strip() else "thinking"
+    if not fin: status += "." * (1 + int(t * 2.5) % 3)
+    tw(d, (xr, y), status, f_small, accent if fin else DIM, "ra")
+    y += 30
+    spans, cur = sorted((c["start"], c["end"] if c["end"] is not None else t) for c in calls), None
+    wait_ms = 0.0  # wall time with at least one call outstanding (parallel calls are not double counted)
+    for a, b in spans:
+        if cur is None or a > cur[1]:
+            if cur: wait_ms += (cur[1] - cur[0]) * 1000
+            cur = [a, b]
+        else: cur[1] = max(cur[1], b)
+    if cur: wait_ms += (cur[1] - cur[0]) * 1000
+    for i in range(max_calls):
+        if i < len(calls):
+            c = calls[i]
+            ms = ((c["end"] if c["end"] is not None else t) - c["start"]) * 1000
+            served = c["end"] is not None and ms < SERVED_MS
+            color = GREEN if served else AMBER
+            d.ellipse([(x) * S, (y + 5) * S, (x + 8) * S, (y + 13) * S], fill=BLUE)
+            tw(d, (x + 16, y), c["name"], f_monob, FG)
+            if c["method"]: tw(d, (x + 16 + f_monob.getlength(c["name"] + " ") / S, y), c["method"], f_mono, DIM)
+            by = y + 25
+            rr(d, (x + 16, by, x + 16 + BAR_W, by + 8), 4, TRACK)
+            bw = max(8, min(BAR_W, BAR_W * ms / BAR_MS))
+            rr(d, (x + 16, by, x + 16 + bw, by + 8), 4, color)
+            label = f"{ms:,.0f} ms"
+            tw(d, (x + 16 + BAR_W + 12, by - 6), label, f_monob if c["end"] is not None else f_mono, color)
+            if served:
+                tw(d, (x + 16 + BAR_W + 12 + f_monob.getlength(label + " ") / S, by - 5), "prefetched", f_small, GREEN)
+        y += ROW_H
+    y += 14
+    lines = textwrap.wrap(" ".join(text.replace("**", "").replace("`", "").replace("#", "").split()), 54)
+    more = len(lines) > TEXT_LINES
+    for i, ln in enumerate(lines[:TEXT_LINES]):
+        if more and i == TEXT_LINES - 1: ln = ln[:50].rstrip() + " …"
+        tw(d, (x, y + i * 19), ln, f_text, DIM)
+    y += TEXT_LINES * 19 + 16
+    d.line([(x) * S, y * S, xr * S, y * S], fill=LINE, width=S)
+    y += 14
+    tw(d, (x, y - 2), "TOOL WAIT", f_small, FAINT); tw(d, (x, y + 14), f"{wait_ms:,.0f} ms", f_big, accent)
+    tw(d, (xr, y - 2), "SESSION", f_small, FAINT, "ra")
+    tw(d, (xr, y + 14), f"{min(t, done[side]):.1f} s", f_big, FG if fin else DIM, "ra")
 
 
-def done_at(key):  # last time this pane's content changed
-    last, t_last = None, 0
-    for fr in frames:
-        if fr[key] != last: last, t_last = fr[key], fr["t"]
-    return t_last
+def frame(t):
+    im = Image.new("RGB", (W * S, H * S), BG); d = ImageDraw.Draw(im)
+    tw(d, (PAD + 8, 18), "Speculate", f_title, AMBER)
+    tw(d, (W - PAD - 8, 22), "two real Claude Code sessions, started together, real speed", f_small, DIM, "ra")
+    rr(d, (8, 48, W - 8, 82), 8, PANE)
+    p = meta["prompt"]; room = 108
+    tw(d, (PAD + 8, 56), ">", f_monob, BLUE)
+    tw(d, (PAD + 26, 56), p if len(p) <= room else p[:room - 1] + "…", f_mono, FG)
+    pane(d, "off", 0, t); pane(d, "on", PW, t)
+    tw(d, (PAD + 8, H - 30), f"Claude {meta['model'].title()} · GitHub's hosted MCP server · a pull request neither session had seen", f_small, FAINT)
+    return im
 
-
-done = {"off": done_at("off"), "on": done_at("on")}
-end_t = max(done.values()) + 3.0
-frames = [fr for fr in frames if fr["t"] <= end_t]
 
 tmp = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(OUT)))
-listing, prev_key, last_path = [], None, None
-for i, fr in enumerate(frames):
-    t = fr["t"]
-    clock = {k: min(t, done[k]) for k in done}
-    key = (fr["off"], fr["on"], round(clock["off"], 1), round(clock["on"], 1))
-    nxt = frames[i + 1]["t"] if i + 1 < len(frames) else t + 3.0
-    dur = max(nxt - t, 0.02)
-    if key == prev_key:
-        listing[-1][1] += dur; continue
-    prev_key = key
-    im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
-    d.text((PAD, 10 * S), "Speculate", font=hfont, fill=AMBER)
-    d.text((PAD + hfont.getlength("Speculate  "), 12 * S), SUB, font=sfont, fill=DIM)
-    for idx, (k, label, accent) in enumerate((("off", "WITHOUT SPECULATE", AMBER), ("on", "WITH SPECULATE", GREEN))):
-        x0 = idx * (PW + GAP)
-        d.text((x0 + PAD, 34 * S), label, font=sfont, fill=accent)
-        fin = t >= done[k]
-        ctext = f"{clock[k]:5.1f} s" + ("  done" if fin else "")
-        d.text((x0 + PW - PAD - sfont.getlength(ctext), 34 * S), ctext, font=sfont, fill=accent if fin else FG)
-        d.rectangle([x0, HDR, x0 + PW - 1, HDR + SHOW * CH + 2 * PAD], fill=PANE)
-        draw_pane(d, screen(fr[k]), x0 + PAD, HDR + PAD)
-    d.text((PAD, H - FTR + 7 * S), "Real Claude Code sessions, recorded live, played back at real speed. Same prompt, started together.",
-           font=sfont, fill=DIM)
-    if NOTE: d.text((W - PAD - sfont.getlength(NOTE), H - FTR + 7 * S), NOTE, font=sfont, fill=DIM)
-    path = os.path.join(tmp, f"{i:05d}.png"); im.save(path)
-    listing.append([path, dur]); last_path = path
-
+n = int(end_t * FPS) + 2
+times = [i / FPS for i in range(n)]
+listing = []
+for i, t in enumerate(times):
+    path = os.path.join(tmp, f"{i:05d}.png"); frame(t).save(path)
+    listing.append((path, HOLD if i == n - 1 else 1 / FPS))
 with open(os.path.join(tmp, "list.txt"), "w") as f:
     for p, dur in listing: f.write(f"file '{p}'\nduration {dur:.3f}\n")
-    f.write(f"file '{last_path}'\n")
+    f.write(f"file '{listing[-1][0]}'\n")
 pal = os.path.join(tmp, "pal.png")
 base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "list.txt")]
-subprocess.run(base + ["-vf", "scale=iw/2:-1:flags=lanczos,palettegen=max_colors=128:stats_mode=diff", pal], check=True)
-subprocess.run(base + ["-i", pal, "-lavfi", "scale=iw/2:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none",
-                       "-fps_mode", "vfr", OUT], check=True)
-shutil.copy(last_path, OUT.replace(".gif", "-last.png"))
+sc = f"scale={W}:-1:flags=lanczos"
+subprocess.run(base + ["-vf", f"{sc},palettegen=max_colors=96:stats_mode=diff", pal], check=True)
+subprocess.run(base + ["-i", pal, "-lavfi", f"{sc}[x];[x][1:v]paletteuse=dither=none", "-fps_mode", "vfr", OUT], check=True)
+shutil.copy(listing[-1][0], OUT.replace(".gif", "-last.png"))
+shutil.copy(listing[int(n * 0.45)][0], OUT.replace(".gif", "-mid.png"))
 shutil.rmtree(tmp)
-print("frames", len(listing), "done", done, "size", os.path.getsize(OUT))
+print("frames", n, "done", done, "size", os.path.getsize(OUT), "px", W, H)

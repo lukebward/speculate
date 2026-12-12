@@ -9,7 +9,7 @@ immediately when it asks for the exact same thing.
 claude plugin install speculate --marketplace lukebward/speculate
 ```
 
-![Two real Claude Code sessions recorded live, side by side, on the same prompt: without Speculate the follow-up GitHub read waits 896 ms; with it, 12 ms](assets/demo.gif)
+![Two real Claude Code sessions recorded together on the same prompt. Without Speculate the first GitHub read waits 952 ms; with it the result was prefetched and returns in 11 ms](assets/demo.gif)
 
 !!! quote "On how this was built"
 

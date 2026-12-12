@@ -774,3 +774,32 @@ No new measurement accompanies these changes.
   [Benchmark methodology and results](local-learning-benchmark.md) across four
   live hosted MCP servers (GitHub Hosted MCP, Microsoft Learn, OpenAI Developer
   Docs, and Nuxt Docs) inside Claude Code `2.1.337`.
+
+## v1.2.0 (2026-12-11)
+
+Found by running a manual live suite against v1.1.1 (12 workflows, 138
+sessions; see [Benchmark methodology and results](local-learning-benchmark.md)).
+
+- **Fixed learning lost between sessions (`src/persistence.ts`).** When two
+  copies of an argument source were merged on save, a stale copy could win
+  every time, so a wrong early guess (for example `repo = owner`) never
+  corrected. Evidence is now compared by count, then by solo wins.
+- **Arguments are learned from text results (`src/textFields.ts`).** Results
+  that are labeled markdown (`Label: value`, inline `(ID: …)`) or JSON wrapped
+  in tags now yield fields a later call's arguments can be derived from.
+- **Session openers are gated by share.** A first call is prefetched only if it
+  opened at least half of that server's sessions, and an opener stops after 3
+  unclaimed prefetches.
+- **Optional arguments.** An argument that is usually absent is omitted; one
+  that is sometimes absent is offered both ways. A stray optional argument no
+  longer vetoes a transition.
+- **`parent` path transform**, so an owner can be derived from the
+  second-to-last segment of a path or URL.
+- **Benchmarks and demo.** Added `eval/live/suite.py`, its results, and a
+  recorded side-by-side demo GIF with the tools that produce it
+  (`eval/live/demo/`).
+
+On the same suite, served calls rose from 18 to 31 and unused prefetches per
+served call fell from 1.78 to 1.29. Session wall time did not measurably
+change. After upgrading, `/speculate forget` clears learning that v1.1.1 left
+stuck.

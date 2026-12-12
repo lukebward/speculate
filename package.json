@@ -1,6 +1,6 @@
 {
   "name": "speculate-mcp",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Speculate for Claude Code: a mod that learns your MCP call patterns and prefetches likely read-only calls",
   "type": "module",
   "bin": {
