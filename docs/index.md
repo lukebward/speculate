@@ -9,7 +9,7 @@ immediately when it asks for the exact same thing.
 claude plugin install speculate --marketplace lukebward/speculate
 ```
 
-![Live MCP tool wait without vs with Speculate at 1x real speed across GitHub, Microsoft Learn, OpenAI Docs, and Nuxt Docs](assets/benchmark.gif)
+![Timeline comparing Claude Code without and with Speculate: prefetch hits skip MCP wait while misses cost an extra read-only call](assets/overview.gif)
 
 !!! quote "On how this was built"
 
