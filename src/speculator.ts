@@ -550,6 +550,7 @@ export class Speculator {
    * effective.
    */
   close(): void {
+    this.predictor.sessionEnded(this.now());
     this.executor.abandonPending();
     this.cache.abandonAll();
     // What follows (a /clear, or another session in a long-lived host) is a

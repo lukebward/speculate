@@ -73,6 +73,13 @@ const FEEDBACK_EFFECTIVENESS_FLOOR = 0.15;
 /** Wasted session-start prefetches, never claimed, after which an opener stops. */
 const OPENER_FEEDBACK_MAX_WASTED = 3;
 const DEFAULT_MIN_EXPECTED_SAVED_MS = 15;
+/**
+ * A candidate less likely than this to be the next call is not prefetched,
+ * however slow the call it would save. Expected saved time alone admits
+ * almost anything on a slow server (a 10% guess at an 800 ms call "saves"
+ * 80 ms), and each wrong guess is a real upstream call.
+ */
+const MIN_PROBABILITY = 0.3;
 const UNKNOWN_UPSTREAM_LATENCY_MS = 100;
 
 interface ScoredPrediction {
@@ -163,6 +170,34 @@ export class Predictor {
     }
 
     return this.selectBatch(candidates, call.server, call.timestamp);
+  }
+
+  /**
+   * The session ended. A batch still waiting for the server's next call got
+   * none: every candidate in it was wrong. Without this, a prediction made
+   * after the last call of a task is never scored, so a rule that only ever
+   * fires at the end of a task keeps its prior confidence forever.
+   */
+  sessionEnded(timestamp: number): void {
+    for (const [server, prior] of this.pendingEvaluation) {
+      for (const candidate of prior) {
+        this.calibration?.observe(candidate.candidateId, false, timestamp);
+        this.metrics.record({
+          type: 'candidate_evaluated',
+          server,
+          tool: candidate.tool,
+          ruleId: candidate.ruleId,
+          candidateId: candidate.candidateId,
+          rank: candidate.rank,
+          probability: candidate.probability,
+          baseConfidence: candidate.baseConfidence,
+          admitted: candidate.admitted,
+          correct: false,
+          timestamp,
+        });
+      }
+    }
+    this.pendingEvaluation.clear();
   }
 
   /**
@@ -379,6 +414,10 @@ export class Predictor {
     const calibrated = this.calibration
       ? this.calibration.probability(candidateId, prediction.confidence).probability
       : prediction.confidence;
+    if (calibrated < MIN_PROBABILITY) {
+      this.recordSuppressed(prediction, 'low-probability', timestamp);
+      return null;
+    }
     const terminalMass = feedback.hits + feedback.wasted;
     const operationalWeight = this.calibration
       ? (operationallyWeighted

@@ -269,12 +269,12 @@ describe('Predictor.observe', () => {
 
     const out = observe('list', {}, jsonResult({}));
 
-    expect(out.map((p) => [p.tool, p.confidence])).toEqual([
-      ['p', 1],
-      ['q', 0],
-    ]);
+    // 3 clamps to 1. -2 clamps to 0, which is below the probability floor.
+    expect(out.map((p) => [p.tool, p.confidence])).toEqual([['p', 1]]);
     const predicted = metrics.events.filter((e) => e.type === 'predicted');
-    expect(predicted.map((e) => e.confidence)).toEqual([1, 0]);
+    expect(predicted.map((e) => e.confidence)).toEqual([1]);
+    expect(metrics.events.filter((e) => e.type === 'suppressed').map((e) => [e.tool, e.reason, e.confidence]))
+      .toEqual([['q', 'low-probability', 0]]);
   });
 
   it('dedupes within a batch on canonical key, keeping the higher-scored prediction', () => {
@@ -287,14 +287,14 @@ describe('Predictor.observe', () => {
         {
           id: 'r-one',
           trigger: 'list',
-          predict: () => [pred('get', { id: 'X' }, 0.3, 'r-one'), pred('get', { id: 'Y' }, 0.9, 'r-one')],
+          predict: () => [pred('get', { id: 'X' }, 0.4, 'r-one'), pred('get', { id: 'Y' }, 0.9, 'r-one')],
         },
         {
           id: 'r-two',
           trigger: 'list',
           predict: () => [
             pred('get', { id: 'X' }, 0.8, 'r-two'),
-            pred('get', { id: 'Y' }, 0.2, 'r-two'),
+            pred('get', { id: 'Y' }, 0.35, 'r-two'),
           ],
         },
       ],
@@ -303,7 +303,7 @@ describe('Predictor.observe', () => {
 
     const out = observe('list', {}, jsonResult({}));
 
-    // Key X: r-two's 0.8 replaces r-one's 0.3; key Y: r-one's 0.9 beats r-two's 0.2.
+    // Key X: r-two's 0.8 replaces r-one's 0.4; key Y: r-one's 0.9 beats r-two's 0.35.
     expect(out.map((p) => [p.args.id, p.confidence, p.ruleId])).toEqual([
       ['Y', 0.9, 'r-one'],
       ['X', 0.8, 'r-two'],
@@ -890,9 +890,35 @@ describe('prediction telemetry and adaptive admission', () => {
       timestamp: 1,
       eligibleTarget: true,
     });
-    expect(out.map((prediction) => prediction.args['id'])).toEqual([
-      'historically-right',
-      'historically-wrong',
-    ]);
+    // Twelve wrong in a row puts the alternative under the probability floor:
+    // it is ranked out entirely, not merely second.
+    expect(out.map((prediction) => prediction.args['id'])).toEqual(['historically-right']);
+    expect(metrics.events.filter((event) => event.type === 'suppressed').map((event) => [event.ruleId, event.reason]))
+      .toEqual([['ranked:wrong', 'low-probability']]);
+  });
+
+  it('scores a batch nothing followed as wrong when the session ends', () => {
+    const metrics = makeMetrics();
+    const calibration = new CandidateCalibrator({ now: () => 1 });
+    const predictor = new Predictor({
+      maxPerTrigger: 3,
+      metrics,
+      calibration,
+      learner: rulesLearner([
+        { id: 'tail', trigger: 'detail', predict: () => [pred('more', { id: 1 }, 0.55, 'tail')] },
+      ]),
+    });
+    const lastCall = () =>
+      predictor.observe({
+        server: SERVER, tool: 'detail', args: {}, result: jsonResult({}), latencyMs: 100, timestamp: 1, eligibleTarget: true,
+      });
+    // The task always ends on `detail`: the prediction after it is never right.
+    const offered: number[] = [];
+    for (let session = 0; session < 5; session++) {
+      offered.push(lastCall().length);
+      predictor.sessionEnded(1);
+    }
+    expect(offered).toEqual([1, 1, 1, 1, 0]);
+    expect(calibration.probability('tail', 0.55).probability).toBeLessThan(0.3);
   });
 });
