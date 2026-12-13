@@ -8,7 +8,7 @@
 
 Speculate is a zero-config Claude Code plugin that learns your read-only MCP patterns, prefetches the likely next read while Claude is thinking, and returns the exact result immediately when Claude asks for it. No proxy, no wrapped server configs, no extra credentials.
 
-![Real v1.2.0 benchmark across 138 Claude Code sessions at 1x speed: median MCP wait drops 21% from 1,746 ms to 1,388 ms (follow-up calls 875 ms to 328 ms), with 31 prefetch hits and 40 extra read-only calls](docs/assets/v12-benchmark.gif)
+![Real v1.3.0 benchmark across 171 Claude Code sessions at 1x speed: median session MCP wait drops 44% from 1,294 ms to 723 ms (54 of 122 calls under 100 ms), with 69 prefetches served and 27 unused](docs/assets/v13-benchmark.gif)
 
 ## Install
 
@@ -50,7 +50,7 @@ claude --plugin-dir ./speculate
 
 Measured in Claude Code (`v1.3.0`, 171 sessions across 15 workflows + adversarial control, 4 held-out OFF/ON pairs each, starting from nothing learned):
 
-| Workflow | Median MCP wait per session (OFF → ON) | First call (OFF → ON) | Served / unused |
+| Workflow | Session MCP wait (OFF → ON) | First call (OFF → ON) | Served / unused |
 | --- | ---: | ---: | ---: |
 | **GitHub** · PR URL → read | 1,888 → **861 ms** (-54%) | 912 → **11 ms** | 7 / 7 |
 | **GitHub** · search issues → read | 2,002 → **494 ms** (-75%) | 752 → **12 ms** | 9 / 1 |
@@ -64,12 +64,12 @@ Measured in Claude Code (`v1.3.0`, 171 sessions across 15 workflows + adversaria
 | **Nuxt Docs** · list → read post | 171 → **85 ms** (-50%) | 79 → **8 ms** | 4 / 1 |
 | **Google Drive** · search → read | 1,380 → **1,186 ms** (-14%) | 766 → 431 ms | 3 / 2 |
 
-*Four more workflows (Metabase, Context7, DeepWiki, Cloudflare Docs) were not helped: 0 served, 1 unused prefetch between them. An adversarial mixed-read control made 1 unused prefetch. Total across all 171 sessions: **69 calls served from a prefetch, 27 prefetches unused**; the median session's MCP wait fell from 1,294 ms to 723 ms. Session wall time did not measurably change (dominated by model time). Nothing in the predictor names a server, tool or argument: the same code learned every row. See [benchmark methodology & full results](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for full data, earlier runs, and limits.*
+*Four more workflows (Metabase, Context7, DeepWiki, Cloudflare Docs) were not helped: 0 served, 1 unused prefetch between them. An adversarial mixed-read control made 1 unused prefetch. Total across all 171 sessions: **69 served, 27 unused**; median session MCP wait dropped **1,294 → 723 ms (-44%)**, with 54 of 122 ON calls returning in under 100 ms. Session wall time did not measurably change (dominated by model time). Nothing in the predictor names a server, tool, or argument: the same code learned every row. See [benchmark methodology & full results](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for full data, earlier runs, and limits.*
 
 ## How it works
 
 1. **Learns locally** — records recurring read-only MCP call sequences, and how a prompt's links and wording map to its first call, directly from your sessions.
-2. **Prefetches while Claude thinks** — starts likely follow-up reads over Claude Code's existing MCP connections.
+2. **Prefetches while Claude thinks** — starts likely first and follow-up reads over Claude Code's existing MCP connections.
 3. **Serves exact matches only** — returns prefetched results immediately (or joins an in-flight call); everything else runs normally.
 
 ## Usage
