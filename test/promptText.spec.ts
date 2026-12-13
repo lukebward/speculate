@@ -78,13 +78,16 @@ describe('PromptTextRules', () => {
     expect(none.exportState()).toEqual([]);
   });
 
-  it('stops firing once wrong twice running or more often than right, and resumes when confirmed', () => {
+  it('stops firing after a miss or once wrong more often than right, and resumes when confirmed', () => {
     const rules = new PromptTextRules({ now: () => 1 });
     const q = (t: string) => `search the team wiki for '${t}' and summarize the top page`;
     const right = (t: string) => rules.observe(text(q(t)), 'wiki', 'search', { query: t }, true);
     const wrong = (t: string) => rules.observe(text(q(t)), 'wiki', 'search', { query: t, limit: 3 }, true);
     right('a'); right('b'); right('c');
+    expect(rules.predict(text(q('x')))).toHaveLength(1);
     wrong('d');
+    expect(rules.predict(text(q('x')))).toEqual([]);
+    right('d2');
     expect(rules.predict(text(q('x')))).toHaveLength(1);
     rules.unanswered(text(q('e')));
     expect(rules.predict(text(q('x')))).toEqual([]);

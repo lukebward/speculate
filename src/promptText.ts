@@ -23,7 +23,7 @@
  * the others collect misses; equally evidenced readings that disagree on a
  * prompt fire nothing. A rule that matched a prompt whose first call was
  * something else, or that ended without any call, counts a miss. It fires
- * only while it has been right more often than wrong and not wrong twice
+ * only while it has been right more often than wrong and not wrong on the prompt
  * running; it keeps learning while it rests, so a confirmation revives it.
  * Arguments the model paraphrases never repeat a source, so their rules never
  * reach two observations.
@@ -86,7 +86,7 @@ const MAX_ARGS = 16;
 const MAX_READINGS = 16;
 const MIN_OBSERVATIONS = 2;
 /** A rule wrong this many times in a row rests until a prompt confirms it again. */
-const MAX_STREAK = 2;
+const MAX_STREAK = 1;
 /** A rule whose shared context has shrunk below this many words is too broad to fire. */
 const MIN_ANCHORS = 3;
 /** A span this short inside a longer value is more likely coincidence than source. */
@@ -317,7 +317,7 @@ export class PromptTextRules {
   predict(prompt: PromptText): TextPrediction[] {
     const best = new Map<string, { rule: TextRule; args: Record<string, unknown>; call: string; tied: boolean }>();
     for (const rule of this.rules.values()) {
-      // Fires only while right more often than wrong, and not wrong twice running.
+      // Fires only while right more often than wrong, and not wrong on the last prompt it matched.
       if (rule.count < MIN_OBSERVATIONS || rule.count <= rule.misses || rule.streak >= MAX_STREAK) continue;
       if (rule.anchors.length < MIN_ANCHORS || !inContext(rule, prompt)) continue;
       const args = materialize(rule, prompt);

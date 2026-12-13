@@ -584,10 +584,10 @@ describe('prompt', () => {
     await turn(h, ask('b2'), 'wiki_search', { query: 'b2' }, 'wiki');
     expect(h.spec.prompt(ask('c3'), '/w', h.io)).toBe(1);
     h.spec.close(); // the model answered without a call
-    expect(h.spec.prompt(ask('d4'), '/w', h.io)).toBe(1);
-    h.spec.close();
-    // Wrong twice running: it rests until a prompt confirms it again.
-    expect(h.spec.prompt(ask('e5'), '/w', h.io)).toBe(0);
+    // Wrong last time: it rests until a prompt confirms it again.
+    expect(h.spec.prompt(ask('d4'), '/w', h.io)).toBe(0);
+    await turn(h, ask('d4'), 'wiki_search', { query: 'd4' }, 'wiki');
+    expect(h.spec.prompt(ask('e5'), '/w', h.io)).toBe(1);
   });
 });
 
