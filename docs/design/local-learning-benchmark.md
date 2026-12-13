@@ -62,6 +62,91 @@ at 3 pairs: in 2 of 3 URL-workflow ON sessions the model chose an extra
 `pull_request_read` (~0.9 s) that the OFF sessions did not, which outweighed
 the ~1.3 s tool-wait saving. Treat the wall-time column as noise-limited.
 
+## First-call prediction (v1.3.0, 2026-12-12)
+
+Two measurements: a deterministic replay of recorded sessions, used to choose
+between candidate changes, and the live suite, used to confirm the choice.
+
+### Session replay
+
+`eval/live/record_corpus.py` records real headless sessions with Speculate
+off: the prompt and every MCP call's arguments, full result and timing.
+`eval/live/replay-sessions.ts` drives the real `Speculator` over them on a
+simulated clock, with memory carried between sessions through the persistence
+codec. A prefetch is answered from the session's own recording when the agent
+made exactly that call, and otherwise costs a typical latency and can never be
+claimed. It is a model: the agent's calls are fixed to what it did with
+Speculate off, and the permission check always allows. Corpora hold private
+connector results and are not committed.
+
+Two corpora of 105 sessions each (15 workflows, 7 sessions per workflow, none
+failed): a development set, and a held-out set with different targets. Held-out
+scores train on the whole development set and score every held-out session.
+
+| Build (held-out, 105 sessions, 212 calls) | Hits | Joins | Started | Unused | Tool wait removed |
+|---|---:|---:|---:|---:|---:|
+| Baseline: learned link rule only | 40 | 6 | 59 | 13 | 23% |
+| + first call from prompt wording (shipped) | 80 | 5 | 106 | 21 | 39% |
+| same, resting a rule after two misses, not one | 81 | 5 | 111 | 25 | 40% |
+| Baseline + abstain on indistinguishable argument sources | 43 | 12 | 74 | 19 | 25% |
+| Baseline + learn where tasks end | 40 | 12 | 69 | 17 | 25% |
+| Baseline + prefetch when the trigger call starts | 40 | 6 | 59 | 13 | 23% |
+
+The two middle candidates each lowered unused prefetches on the development
+set (11 to 6, and 11 to 9) and raised them on the held-out set, which is why
+they were left out. Most remaining unused prefetches are the right tool with
+arguments the model varied between runs (an optional `sort` or page size).
+
+### Live suite
+
+`eval/live/suite.py`, 15 workflows and an adversarial control, 3 warm-up
+sessions then 4 held-out OFF/ON pairs per workflow, Haiku, from an empty
+store: 171 sessions, none failed, $0.77.
+
+| Workflow | Median MCP wait per session (OFF → ON) | First call (OFF → ON) | Follow-up calls (OFF → ON) | Served / started / unused |
+| --- | ---: | ---: | ---: | ---: |
+| GitHub: PR URL → `pull_request_read` | 1,888 → 861 ms (-54%) | 912 → 11 ms | 871 → 1,598 ms | 7 / 14 / 7 |
+| GitHub: `list_pull_requests` → `pull_request_read` | 2,004 → 1,840 ms (-8%) | 974 → 978 ms | 1,049 → 836 ms | 5 / 7 / 2 |
+| GitHub: `search_issues` → `issue_read` | 2,002 → 494 ms (-75%) | 752 → 12 ms | 1,250 → 382 ms | 9 / 10 / 1 |
+| GitHub: directory → README | 2,108 → 1,606 ms (-24%) | 1,062 → 974 ms | 1,044 → 632 ms | 3 / 5 / 2 |
+| GitHub: `list_commits` → `get_commit` | 1,486 → 373 ms (-75%) | 764 → 11 ms | 736 → 362 ms | 6 / 11 / 5 |
+| Microsoft Learn: search → fetch | 695 → 20 ms (-97%) | 496 → 11 ms | 204 → 8 ms | 10 / 10 / 0 |
+| OpenAI Docs: search → fetch | 354 → 143 ms (-60%) | 270 → 10 ms | 91 → 57 ms | 9 / 9 / 0 |
+| Nuxt Docs: list posts → read post | 171 → 85 ms (-50%) | 79 → 8 ms | 75 → 77 ms | 4 / 5 / 1 |
+| Notion: search → fetch | 1,284 → 18 ms (-99%) | 666 → 9 ms | 435 → 7 ms | 10 / 10 / 0 |
+| Slack: search → read thread | 1,154 → 508 ms (-56%) | 544 → 456 ms | 253 → 127 ms | 3 / 8 / 5 |
+| Google Drive: search → read | 1,380 → 1,186 ms (-14%) | 766 → 431 ms | 611 → 160 ms | 3 / 5 / 2 |
+| Metabase: search → get content | 1,207 → 1,233 ms | 796 → 746 ms | 432 → 444 ms | 0 / 1 / 1 |
+| DeepWiki: structure → contents | 951 → 842 ms | 215 → 199 ms | 627 → 642 ms | 0 / 0 / 0 |
+| Context7 | 62 → 69 ms | 62 → 69 ms | n/a | 0 / 0 / 0 |
+| Cloudflare docs (single call, control) | 1,229 → 1,424 ms | 1,229 → 1,424 ms | n/a | 0 / 0 / 0 |
+| Adversarial mixed GitHub reads (ON only) | n/a | n/a | n/a | 0 / 1 / 1 |
+
+Across the suite 69 calls were served from a prefetch, 96 prefetches were
+started and 27 went unused; 54 of 122 MCP calls in ON sessions returned in
+under 100 ms. The median session's MCP wait was 1,294 ms OFF and 723 ms ON.
+Of 48 served results that could be compared with the paired OFF session's
+fresh result for the same call, 40 were identical; the rest are searches and
+lists whose contents moved between the two sessions.
+
+Against earlier builds on the same suite:
+
+| Build | Served | Started | Unused | Unused per served | Pairs improved by >100 ms | Median saving per pair | Mean saving per pair |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v1.2.0 | 38 | 72 | 34 | 0.89 | 30 of 60 | 115 ms | 445 ms |
+| v1.2.2 | 35 | 53 | 18 | 0.51 | 27 of 60 | 54 ms | 473 ms |
+| v1.3.0 | 69 | 96 | 27 | 0.39 | 37 of 60 | 304 ms | 456 ms |
+
+Limits. The mean saving per pair does not separate the builds (paired
+sign-flip test, p ≈ 0.5): a single pair on a very large pull request, where
+the model paged through files differently in its two sessions, swings it by
+hundreds of milliseconds. Excluding that pair, v1.3.0 removed 33% of OFF tool
+wait, v1.2.2 19% and v1.2.0 18%. The follow-up wait on the PR URL workflow is
+that same pair. Counts per server move by one or two between identical runs.
+Session wall time did not change measurably. The first read of a turn is
+learned from the suite's own repeated prompt wording, which is more regular
+than a person's; a rule needs two prompts sharing its wording before it fires.
+
 ## Manual live suite (`improve/prediction`, 2026-12-08)
 
 A wider manual suite, run with `eval/live/suite.py` in Claude Code `2.1.339`

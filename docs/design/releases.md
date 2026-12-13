@@ -860,3 +860,53 @@ sessions per build, each from an empty store):
 Unused prefetches fell by 47%. Served calls and tool-wait savings are within
 run-to-run noise of v1.2.0 (a server's count moves by one or two between
 identical runs); they did not improve. Session wall time is unchanged.
+
+## v1.3.0 (2026-12-12)
+
+Aimed at the call nothing predicted: the first read of a turn, which is about
+half of all tool wait.
+
+- **Links are learned, for any server (`src/promptUrls.ts`).** The built-in
+  rule for `github.com` pull-request and issue links is removed. When a prompt
+  holds one link and the turn's first read takes its arguments from it (a path
+  segment, a number in the path, or the whole link), that mapping is
+  remembered per host and path shape and prefetched at prompt submit once seen
+  twice. A link to a sub-resource is a different shape and predicts nothing
+  until learned.
+- **So is prompt wording (`src/promptText.ts`).** The same for prompts without
+  a link: the first read's arguments are explained by generic pieces of the
+  prompt (a quoted phrase, an `a/b` pair or either half, a number) plus
+  constants. A rule fires only on prompts sharing the words every confirming
+  prompt shared (stored as hashes, never text), after two confirmations, while
+  right more often than wrong, and it rests after one miss until a prompt
+  confirms it again. Arguments the model words freely never repeat a source,
+  so those rules never fire.
+- **Session replay (`eval/live/replay-sessions.ts`).** Recorded real sessions
+  are replayed through the real engine on a simulated clock, so two builds can
+  be compared exactly, in seconds, on the same calls.
+
+Neither rule names a server, a tool, an argument or a host. Three other ideas
+were built and measured on held-out recorded sessions and left out: abstaining
+when two argument sources are indistinguishable, learning where tasks end, and
+prefetching when the trigger call starts. The first two cut unused prefetches
+on the sessions they were developed on and raised them on held-out ones; the
+third changed nothing.
+
+Live, on the 15-workflow suite (171 sessions per build, each from an empty
+store):
+
+| Build | Served | Started | Unused | Unused per served | Pairs with tool wait cut by >100 ms | Median saving per pair |
+|---|---:|---:|---:|---:|---:|---:|
+| v1.2.0 | 38 | 72 | 34 | 0.89 | 30 of 60 | 115 ms |
+| v1.2.2 | 35 | 53 | 18 | 0.51 | 27 of 60 | 54 ms |
+| v1.3.0 | 69 | 96 | 27 | 0.39 | 37 of 60 | 304 ms |
+
+Served calls about doubled and a prefetch is more likely to be used than
+before, but more are made, so 9 more went unused than in v1.2.2. Mean saving
+per pair (456 ms against 473 ms) is not distinguishable between builds: one
+pair on a very large pull request, where the model paged differently in its
+two sessions, moves it by hundreds of milliseconds. Without that pair v1.3.0
+removed 33% of the OFF sessions' tool wait against 19% for v1.2.2. Session
+wall time is unchanged. A first run of this build exposed a defect in the link
+rule (a link whose owner and repository are the same word started a rival
+rule); the table is the rerun after the fix.

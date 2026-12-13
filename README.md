@@ -48,24 +48,27 @@ claude --plugin-dir ./speculate
 
 ## Benchmarks
 
-Measured in Claude Code (`v1.2.0`, 138 sessions across 12 workflows + adversarial control, 4 held-out OFF/ON pairs each):
+Measured in Claude Code (`v1.3.0`, 171 sessions across 15 workflows + adversarial control, 4 held-out OFF/ON pairs each, starting from nothing learned):
 
-| Server & workflow | Total MCP wait (OFF → ON) | Follow-up wait (OFF → ON) | Hits / extra reads |
+| Workflow | Median MCP wait per session (OFF → ON) | First call (OFF → ON) | Served / unused |
 | --- | ---: | ---: | ---: |
-| **GitHub** · PR URL → read | 1,810 → **833 ms** (-54%) | 937 → **641 ms** | 8 / 11 |
-| **GitHub** · list PRs → read | 1,982 → **1,366 ms** (-31%) | 1,136 → **17 ms** | 5 / 18 |
-| **GitHub** · search issues → read | 2,467 → **1,409 ms** (-43%) | 1,406 → **556 ms** | 3 / 1 |
-| **GitHub** · dir → README | 2,240 → **1,598 ms** (-29%) | 1,176 → **322 ms** | 4 / 2 |
-| **GitHub** · list commits → get | 1,486 → 1,647 ms (+11%) | 813 → 816 ms | 1 / 3 |
-| **Notion** · search → fetch | 1,329 → **862 ms** (-35%) | 454 → **12 ms** | 5 / 0 |
-| **Google Drive** · search → read | 1,682 → **1,428 ms** (-15%) | 582 → **334 ms** | 3 / 0 |
-| **Slack** · search → thread | 782 → **695 ms** (-11%) | 264 → **145 ms** | 2 / 4 |
+| **GitHub** · PR URL → read | 1,888 → **861 ms** (-54%) | 912 → **11 ms** | 7 / 7 |
+| **GitHub** · search issues → read | 2,002 → **494 ms** (-75%) | 752 → **12 ms** | 9 / 1 |
+| **GitHub** · list commits → get | 1,486 → **373 ms** (-75%) | 764 → **11 ms** | 6 / 5 |
+| **GitHub** · dir → README | 2,108 → **1,606 ms** (-24%) | 1,062 → 974 ms | 3 / 2 |
+| **GitHub** · list PRs → read | 2,004 → **1,840 ms** (-8%) | 974 → 978 ms | 5 / 2 |
+| **Notion** · search → fetch | 1,284 → **18 ms** (-99%) | 666 → **9 ms** | 10 / 0 |
+| **Microsoft Learn** · search → fetch | 695 → **20 ms** (-97%) | 496 → **11 ms** | 10 / 0 |
+| **OpenAI Docs** · search → fetch | 354 → **143 ms** (-60%) | 270 → **10 ms** | 9 / 0 |
+| **Slack** · search → thread | 1,154 → **508 ms** (-56%) | 544 → 456 ms | 3 / 5 |
+| **Nuxt Docs** · list → read post | 171 → **85 ms** (-50%) | 79 → **8 ms** | 4 / 1 |
+| **Google Drive** · search → read | 1,380 → **1,186 ms** (-14%) | 766 → 431 ms | 3 / 2 |
 
-*Four additional workflows (Metabase, Context7, DeepWiki, Cloudflare Docs) stayed at 0 prefetches by design; an adversarial mixed-read control made 1 unused prefetch. Total across all 138 sessions: **31 hits, 40 extra read-only calls**. Session wall time did not measurably change (dominated by model time). See [benchmark methodology & full results](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for full data, earlier public-server runs, and limits.*
+*Four more workflows (Metabase, Context7, DeepWiki, Cloudflare Docs) were not helped: 0 served, 1 unused prefetch between them. An adversarial mixed-read control made 1 unused prefetch. Total across all 171 sessions: **69 calls served from a prefetch, 27 prefetches unused**; the median session's MCP wait fell from 1,294 ms to 723 ms. Session wall time did not measurably change (dominated by model time). Nothing in the predictor names a server, tool or argument: the same code learned every row. See [benchmark methodology & full results](https://lukebward.github.io/speculate/design/local-learning-benchmark/) for full data, earlier runs, and limits.*
 
 ## How it works
 
-1. **Learns locally** — records recurring read-only MCP call sequences and prompt URLs directly from your sessions.
+1. **Learns locally** — records recurring read-only MCP call sequences, and how a prompt's links and wording map to its first call, directly from your sessions.
 2. **Prefetches while Claude thinks** — starts likely follow-up reads over Claude Code's existing MCP connections.
 3. **Serves exact matches only** — returns prefetched results immediately (or joins an in-flight call); everything else runs normally.
 
