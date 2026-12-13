@@ -25,7 +25,7 @@ import { canonicalKey } from './keys.js';
 import { ToolKnowledge } from './tools.js';
 import { intentMappings } from './intent.js';
 import type { MemorySnapshot, PersistedState } from './persistence.js';
-import type { Prediction, SpeculateOptions, StatsReport, ToolResult } from './types.js';
+import type { SpeculateOptions, StatsReport, ToolResult } from './types.js';
 
 export type { SpeculationIo } from './executor.js';
 
@@ -172,7 +172,6 @@ export class Speculator {
       metrics: this.metrics,
       ttlMs: this.options.ttlMs,
       now,
-      onPrefetched: (p, result, latencyMs, io, trigger) => this.chain(p, result, latencyMs, io, trigger),
     });
   }
 
@@ -430,29 +429,6 @@ export class Speculator {
       if (predictions.length > 0) this.executor.submit(predictions, io, { trigger });
     } catch {
       // Prediction is best-effort; the call already returned.
-    }
-  }
-
-  /**
-   * A prefetched result landed. Prefetch what usually follows it now, rather
-   * than when the agent gets round to asking for it: agents often ask for a
-   * record and its details in the same turn, which leaves no time between
-   * the two calls to fetch the second. One step only (a chained result is
-   * not chained from), and only while the result is still in the cache: one
-   * that was invalidated or already claimed is the ordinary path's business.
-   */
-  private chain(p: Prediction, result: ToolResult, latencyMs: number, io: SpeculationIo, trigger: number): void {
-    if (!this.enabled || p.chained) return;
-    try {
-      const key = p.key ?? canonicalKey(p.server, p.tool, p.args);
-      if (!this.cache.has(key)) return;
-      const predictions = this.predictor.chainFrom(
-        { server: p.server, tool: p.tool, args: p.args, result, latencyMs, timestamp: this.now() },
-        p.confidence,
-      );
-      if (predictions.length > 0) this.executor.submit(predictions, io, { trigger });
-    } catch {
-      // Best-effort.
     }
   }
 

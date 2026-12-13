@@ -78,12 +78,6 @@ export interface Prediction {
    * them with a configurable TTL factor (§6.2, LONG_HORIZON_TTL_FACTOR).
    */
   horizon?: 'next' | 'standing';
-  /**
-   * Set on a prediction made from a prefetched result the agent has not asked
-   * for yet (chaining). A chained prediction's own result is never chained
-   * from again, so one wrong guess costs at most one further upstream call.
-   */
-  chained?: boolean;
 }
 
 // ---------------------------------------------------------------------------

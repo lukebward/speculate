@@ -100,11 +100,6 @@ export class SpeculationExecutor {
       metrics: Metrics;
       ttlMs?: number;
       now?: () => number;
-      /**
-       * A speculative call landed and its result was published to the cache.
-       * `trigger` is the trigger of the prediction it answered.
-       */
-      onPrefetched?: (p: Prediction, result: ToolResult, latencyMs: number, io: SpeculationIo, trigger: number) => void;
     },
   ) {}
 
@@ -320,13 +315,6 @@ export class SpeculationExecutor {
         // Permission may have changed while the call ran; an entry is only
         // published if the host would still run this exact call.
         publicationAllowed = await this.authorize(p, io);
-        if (publicationAllowed) {
-          try {
-            this.deps.onPrefetched?.(p, result, now() - specDispatchAt, io, opts.trigger);
-          } catch {
-            // Chaining is best-effort; the prefetch itself already succeeded.
-          }
-        }
         return result;
       })
       .catch((err: unknown) => {

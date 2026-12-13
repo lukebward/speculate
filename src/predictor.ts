@@ -73,17 +73,6 @@ const FEEDBACK_EFFECTIVENESS_FLOOR = 0.15;
 /** Wasted session-start prefetches, never claimed, after which an opener stops. */
 const OPENER_FEEDBACK_MAX_WASTED = 3;
 const DEFAULT_MIN_EXPECTED_SAVED_MS = 15;
-/** Rule-id prefix of predictions chained from a prefetched result. */
-export const CHAIN_RULE_PREFIX = 'chain:';
-/**
- * A chained prediction is issued only when it and the prefetch it follows
- * each score at least this. Learned confidence tops out at 0.55, so this
- * admits a transition's first-choice arguments once it has been seen twice
- * and nothing weaker.
- */
-const CHAIN_MIN_CONFIDENCE = 0.4;
-/** Chained predictions issued per prefetched result. */
-const CHAIN_MAX_PREDICTIONS = 1;
 const UNKNOWN_UPSTREAM_LATENCY_MS = 100;
 
 interface ScoredPrediction {
@@ -177,52 +166,6 @@ export class Predictor {
   }
 
   /**
-   * Chaining: what is likely to follow a call that was prefetched and has
-   * landed but that the agent has not made yet. Nothing is learned here and
-   * no next-call evaluation is armed: the call has not happened. At most one
-   * prediction is returned, and only when it and the prefetch it follows are
-   * each likely enough, so a wrong first guess costs one more upstream
-   * call and no more.
-   */
-  chainFrom(call: CompletedCall, parentConfidence: number): Prediction[] {
-    if (!this.learner) return [];
-    const observed: ObservedCall = {
-      server: call.server,
-      tool: call.tool,
-      args: call.args,
-      result: call.result,
-      parsed: parseResult(call.result),
-      timestamp: call.timestamp,
-      latencyMs: call.latencyMs,
-    };
-    const candidates: ScoredPrediction[] = [];
-    let order = 0;
-    try {
-      for (const raw of this.learner.predict(observed)) {
-        const learnedId =
-          typeof (raw as { ruleId?: unknown } | null)?.ruleId === 'string'
-            ? (raw as { ruleId: string }).ruleId
-            : 'learned:unknown';
-        // Its own rule id: a chained prefetch is a longer bet than the rule it
-        // borrows, and its waste must not mute that rule's ordinary use.
-        const p = validatePrediction(raw, call.server, `${CHAIN_RULE_PREFIX}${learnedId}`, 'next');
-        if (!p) continue;
-        const candidate = this.scoreCandidate(p, p.ruleId, order++, call.timestamp);
-        if (!candidate) continue;
-        if (parentConfidence < CHAIN_MIN_CONFIDENCE || candidate.score < CHAIN_MIN_CONFIDENCE) {
-          this.recordSuppressed(p, 'chain-low-confidence', call.timestamp);
-          continue;
-        }
-        p.chained = true;
-        candidates.push(candidate);
-      }
-    } catch {
-      return [];
-    }
-    return this.selectBatch(candidates, call.server, call.timestamp, false, CHAIN_MAX_PREDICTIONS);
-  }
-
-  /**
    * §13.15 session-start priming: the learner's persisted opening reads for
    * `server`, run through the same feedback/dedupe/cap pipeline as any
    * trigger-driven batch. Returns [] when nothing qualifies; never throws.
@@ -280,7 +223,6 @@ export class Predictor {
     server: string,
     timestamp?: number,
     trackNextCall = true,
-    cap = this.maxPerTrigger,
   ): Prediction[] {
     const byKey = new Map<string, ScoredPrediction>();
     for (const cand of candidates) {
@@ -315,7 +257,7 @@ export class Predictor {
           return false;
         })
       : ranked;
-    const kept = useful.slice(0, cap);
+    const kept = useful.slice(0, this.maxPerTrigger);
     for (const cut of useful.slice(kept.length)) {
       this.recordSuppressed(cut.prediction, 'per-trigger-cap', timestamp);
     }
