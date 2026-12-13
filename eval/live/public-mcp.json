@@ -1,5 +1,8 @@
 {"mcpServers":{
  "deepwiki":{"type":"http","url":"https://mcp.deepwiki.com/mcp"},
  "context7":{"type":"http","url":"https://mcp.context7.com/mcp"},
- "cfdocs":{"type":"http","url":"https://docs.mcp.cloudflare.com/mcp"}
+ "cfdocs":{"type":"http","url":"https://docs.mcp.cloudflare.com/mcp"},
+ "mslearn":{"type":"http","url":"https://learn.microsoft.com/api/mcp"},
+ "openaidocs":{"type":"http","url":"https://developers.openai.com/mcp"},
+ "nuxt":{"type":"http","url":"https://nuxt.com/mcp"}
 }}

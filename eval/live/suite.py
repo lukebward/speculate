@@ -53,6 +53,18 @@ wf("gh_commits", "github", gh("list_commits", "get_commit"),
    ["astral-sh/uv", "denoland/deno", "pallets/flask", "sveltejs/svelte"])
 
 # ---- Public no-auth MCP servers (via --mcp-config) ----
+wf("mslearn", "public", "mcp__mslearn__microsoft_docs_search,mcp__mslearn__microsoft_docs_fetch",
+   "Using the Microsoft Learn tools, search the docs for '{t}', then fetch the page of the top result with microsoft_docs_fetch and summarize it in two sentences." + NO_OTHER,
+   ["Azure Functions triggers", "Bicep modules", "Entra ID app registration"],
+   ["AKS node pools", "Cosmos DB partition keys", "Azure Service Bus topics", "Key Vault secrets rotation"], mcp=True)
+wf("openaidocs", "public", "mcp__openaidocs__search_openai_docs,mcp__openaidocs__fetch_openai_doc",
+   "Using the OpenAI docs tools, search for '{t}', then fetch the top result with fetch_openai_doc and summarize it in two sentences." + NO_OTHER,
+   ["function calling", "structured outputs", "batch API"],
+   ["rate limits", "embeddings", "streaming responses", "fine-tuning"], mcp=True)
+wf("nuxt", "public", "mcp__nuxt__list-blog-posts,mcp__nuxt__get-blog-post",
+   "Using the Nuxt tools, list the blog posts, then get the {t} post with get-blog-post and summarize it in two sentences." + NO_OTHER,
+   ["most recent", "second most recent", "third most recent"],
+   ["fourth most recent", "fifth most recent", "sixth most recent", "seventh most recent"], mcp=True)
 wf("deepwiki", "public", "mcp__deepwiki__read_wiki_structure,mcp__deepwiki__read_wiki_contents",
    "Using the DeepWiki tools, read the wiki structure for {t}, then read the wiki contents and give a three-sentence architecture overview." + NO_OTHER,
    ["facebook/react", "pallets/flask", "golang/go"],

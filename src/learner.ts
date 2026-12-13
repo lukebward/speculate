@@ -385,35 +385,7 @@ interface ContextEvidence {
 }
 
 /** The slice of the previous call the learner retains per server. */
-/**
- * Arguments that select which operation a consolidated tool performs
- * (`pull_request_read` with `method: "get_files"`). Such a tool is several
- * operations under one name, and what follows one is not what follows
- * another, so each (tool, operation) pair is its own state.
- */
-const SELECTOR_ARGS = ['method', 'action', 'operation', 'command'] as const;
-const SELECTOR_VALUE = /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/;
-const STATE_SEPARATOR = '@';
-
-/** The state a call puts the server in: its tool, plus its selector value if it has one. */
-export function stateLabel(tool: string, args: Record<string, unknown>): string {
-  if (tool.includes(STATE_SEPARATOR)) return tool;
-  for (const name of SELECTOR_ARGS) {
-    const value = args?.[name];
-    if (typeof value === 'string' && SELECTOR_VALUE.test(value)) return `${tool}${STATE_SEPARATOR}${value}`;
-  }
-  return tool;
-}
-
-/** The tool a state label names. */
-export function stateTool(label: string): string {
-  const at = label.indexOf(STATE_SEPARATOR);
-  return at <= 0 ? label : label.slice(0, at);
-}
-
 interface PrevCall {
-  /** State label (see stateLabel); equals `tool` for most tools. */
-  label?: string;
   tool: string;
   args: Record<string, unknown>;
   parsed: unknown;
@@ -750,14 +722,12 @@ export class TransitionLearner {
     const prev = this.lastCallByServer.get(call.server);
     const gap = prev ? call.timestamp - prev.timestamp : Number.POSITIVE_INFINITY;
     const linked = prev !== undefined && gap >= 0 && gap <= this.maxGapMs ? prev : undefined;
-    const label = stateLabel(call.tool, call.args);
     this.lastCallByServer.set(call.server, {
-      label,
       tool: call.tool,
       args: call.args,
       parsed: call.parsed,
       timestamp: call.timestamp,
-      priorTool: linked ? linked.label ?? linked.tool : undefined,
+      priorTool: linked?.tool,
       history: linked ? recentHistory(linked, call.timestamp, this.maxGapMs) : [],
     });
     if (!linked) return;
@@ -765,8 +735,7 @@ export class TransitionLearner {
     // Gap math uses call timestamps, not the injected clock: observations
     // carry their own time. Out-of-order or too-far-apart timestamps just
     // reset the chain (the new call is already stored as the head).
-    const prevLabel = linked.label ?? linked.tool;
-    const key = `${call.server} ${prevLabel} ${label}`;
+    const key = `${call.server} ${linked.tool} ${call.tool}`;
     const now = this.now();
     this.mutations++;
     let state = this.transitions.get(key);
@@ -785,8 +754,8 @@ export class TransitionLearner {
       const initial = this.primed.has(key) ? this.minObservations : 1;
       state = {
         server: call.server,
-        prevTool: prevLabel,
-        nextTool: label,
+        prevTool: linked.tool,
+        nextTool: call.tool,
         count: initial,
         score: initial,
         lastUpdated: now,
@@ -874,7 +843,6 @@ export class TransitionLearner {
 
   private predictInner(call: ObservedCall): Prediction[] {
     const now = this.now();
-    const callLabel = stateLabel(call.tool, call.args);
     const candidates: Array<{
       state: TransitionState;
       ruleId: string;
@@ -885,7 +853,7 @@ export class TransitionLearner {
     const matching = [...this.transitions.values()].filter(
       (state) =>
         state.server === call.server &&
-        state.prevTool === callLabel &&
+        state.prevTool === call.tool &&
         state.count >= this.minObservations,
     );
     const baseScores = new Map(
@@ -996,7 +964,7 @@ export class TransitionLearner {
       emitted.add(key);
       out.push({
         server: call.server,
-        tool: stateTool(c.state.nextTool),
+        tool: c.state.nextTool,
         // Fresh, JSON-shaped copy: emitted args must never alias the stored
         // const templates or the current call's args/parsed subtrees.
         args: jsonCopyRecord(c.args),

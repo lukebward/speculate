@@ -824,3 +824,39 @@ call, too late to be useful. Session wall time did not change. On the other
 eight predicted workflows of the manual suite (94 sessions per build) the
 difference was within noise; in that smaller run the pull-request workflow
 left 14 prefetches unused against 7.
+
+## v1.2.2 (2026-12-12)
+
+Aimed at waste: fewer prefetches that nothing claims, for the same hits.
+
+- **Chaining is removed.** Re-measured on the full suite, v1.2.1 served about as
+  many calls as v1.2.0 (30 against 27) and left 45 prefetches unused against 31.
+  The focused result that justified it did not hold once other workflows had
+  been learned alongside.
+- **A prediction nothing followed is scored as wrong (`Predictor.sessionEnded`).**
+  A batch still waiting for the server's next call when the session ends used
+  to go unscored, so a rule that only ever fired after a task's last call kept
+  its prior confidence indefinitely.
+- **Probability floor.** A candidate whose calibrated probability of being the
+  next call is under 30% is not prefetched. Expected saved time alone admitted
+  almost anything on a slow server. A candidate that is never right falls
+  under the floor after about four misses and can climb back, because
+  suppressed candidates are still scored.
+
+Neither change names a server, a tool or an argument. A third change, treating
+a tool's `method`/`action` argument as part of the predictor's state, was
+measured and left out: on the workflows it could affect it served the same 15
+calls and wasted 11 against 8.
+
+Measured on the manual suite extended with three more servers (Microsoft
+Learn, OpenAI Developer Docs, Nuxt Docs; 15 workflows and a control, 171
+sessions per build, each from an empty store):
+
+| Build | Served | Started | Unused | Pairs with tool wait cut by >100 ms |
+|---|---:|---:|---:|---:|
+| v1.2.0 | 38 | 72 | 34 | 30 of 60 |
+| v1.2.2 | 35 | 53 | 18 | 27 of 60 |
+
+Unused prefetches fell by 47%. Served calls and tool-wait savings are within
+run-to-run noise of v1.2.0 (a server's count moves by one or two between
+identical runs); they did not improve. Session wall time is unchanged.
