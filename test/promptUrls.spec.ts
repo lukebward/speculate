@@ -40,6 +40,18 @@ describe('PromptUrlRules', () => {
     expect(rules.predict(url('https://git.example/a/b/merge/latest'))).toEqual([]);
   });
 
+  it('reads a link whose segments repeat the same way as any other', () => {
+    const rules = new PromptUrlRules({ now: () => 1 });
+    const see = (o: string, r: string, n: number) =>
+      rules.observe(url(`https://git.example/${o}/${r}/merge/${n}`), 'git', 'read_merge', { org: o, project: r, number: n });
+    see('cli', 'cli', 7); // both names equal: each argument still reads its own segment
+    see('acme', 'api', 8);
+    expect(rules.exportState()).toHaveLength(1);
+    expect(rules.predict(url('https://git.example/x/y/merge/9'))).toMatchObject([{ args: { org: 'x', project: 'y', number: 9 }, count: 2 }]);
+    see('same', 'same', 10);
+    expect(rules.exportState()).toMatchObject([{ count: 3, misses: 0 }]);
+  });
+
   it('learns a read that takes the whole link, for any path on the host', () => {
     const rules = new PromptUrlRules({ now: () => 1 });
     rules.observe(url('https://docs.example/guide/start'), 'docs', 'fetch', { url: 'https://docs.example/guide/start' });

@@ -141,7 +141,13 @@ function derive(url: PromptUrl, server: string, tool: string, args: Record<strin
       continue;
     }
     const text = typeof value === 'string' ? value : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : null;
-    const index = text === null ? -1 : url.segments.indexOf(text);
+    // When a value appears in several segments (`/cli/cli/`), take one no
+    // other argument has claimed, so two arguments do not read the same one.
+    let index = -1;
+    if (text !== null) {
+      index = url.segments.findIndex((segment, i) => segment === text && !used.has(i));
+      if (index < 0) index = url.segments.indexOf(text);
+    }
     if (index >= 0) {
       sources[name] = { kind: 'segment', index, as: typeof value === 'number' ? 'number' : 'string' };
       used.add(index);
@@ -185,11 +191,29 @@ export class PromptUrlRules {
   /** The turn's first read after a prompt holding `url`. */
   observe(url: PromptUrl, server: string, tool: string, args: Record<string, unknown>): void {
     const now = this.now();
-    const derived = derive(url, server, tool, args, now);
-    const confirmed = derived ? ruleKey(derived) : null;
+    const actual = stableStringify(args);
     let touched = false;
+    // A rule already known that reproduces this call exactly is confirmed,
+    // however else the call could be read: a link whose segments repeat
+    // (`/cli/cli/`) is ambiguous alone, and must not start a rival rule.
+    let reproduced = false;
+    for (const rule of this.rules.values()) {
+      if (rule.server !== server || rule.tool !== tool || !matches(rule, url)) continue;
+      const predicted = materialize(rule, url);
+      if (!predicted || stableStringify(predicted) !== actual) continue;
+      rule.count += 1;
+      rule.lastSeen = now;
+      reproduced = true;
+      touched = true;
+    }
+    const derived = reproduced ? null : derive(url, server, tool, args, now);
+    const confirmed = derived ? ruleKey(derived) : null;
     for (const [key, rule] of this.rules) {
       if (key === confirmed || !matches(rule, url)) continue;
+      if (reproduced) {
+        const predicted = materialize(rule, url);
+        if (rule.server === server && rule.tool === tool && predicted && stableStringify(predicted) === actual) continue;
+      }
       rule.misses += 1;
       touched = true;
     }
