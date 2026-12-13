@@ -20,6 +20,7 @@ import {
 import { createSecretGuard, sanitizeLearnerState, type SecretGuard } from './privacy.js';
 import { mergeToolFacts, sanitizeToolFacts, type ToolFacts } from './tools.js';
 import { mergeUrlRules, sanitizeUrlRules, type UrlRule } from './promptUrls.js';
+import { mergeTextRules, sanitizeTextRules, type TextRule } from './promptText.js';
 
 export const DEFAULT_RETENTION_DAYS = 30;
 /** The plugin store holds 4 MiB in all; learned memory keeps headroom under it. */
@@ -59,6 +60,8 @@ export interface PersistedState {
   tools?: ToolFacts;
   /** Learned link-to-first-read rules: host, path shape, argument sources. */
   urlRules?: UrlRule[];
+  /** Learned prompt-words-to-first-read rules: argument sources and hashed context words, never prompt text. */
+  textRules?: TextRule[];
   /** Aggregate privacy/retention actions only; never includes removed data. */
   memory?: Pick<MemoryDiagnostics, 'removedSensitive' | 'removedExpired' | 'removedInvalid' | 'trimmedForSize'> & {
     retentionDays?: number;
@@ -74,6 +77,7 @@ export interface MemorySnapshot {
   candidateFeedback?: Record<string, CandidateFeedbackSnapshot>;
   tools?: ToolFacts;
   urlRules?: UrlRule[];
+  textRules?: TextRule[];
 }
 
 const STATE_VERSION = 1 as const;
@@ -184,6 +188,9 @@ export class MemoryCodec {
     const urlRules = sanitizeUrlRules(state.urlRules, cutoff, guard);
     this.diagnostics.removedSensitive += urlRules.removedSensitive;
     this.diagnostics.removedExpired += urlRules.removedExpired;
+    const textRules = sanitizeTextRules(state.textRules, cutoff, guard);
+    this.diagnostics.removedSensitive += textRules.removedSensitive;
+    this.diagnostics.removedExpired += textRules.removedExpired;
     const prior = state.memory;
     return {
       version: STATE_VERSION,
@@ -194,6 +201,7 @@ export class MemoryCodec {
       ...(Object.keys(candidateFeedback).length > 0 ? { candidateFeedback } : {}),
       ...(Object.keys(tools.value).length > 0 ? { tools: tools.value } : {}),
       ...(urlRules.value.length > 0 ? { urlRules: urlRules.value } : {}),
+      ...(textRules.value.length > 0 ? { textRules: textRules.value } : {}),
       memory: {
         removedSensitive: Math.max(0, numeric(prior?.removedSensitive)) +
           (this.diagnostics.removedSensitive - beforeSensitive),
@@ -290,6 +298,7 @@ export class MemoryCodec {
       delete state.candidateFeedback;
       delete state.tools;
       delete state.urlRules;
+      delete state.textRules;
       this.diagnostics.trimmedForSize++;
       if (state.memory) state.memory.trimmedForSize++;
     }
@@ -446,6 +455,9 @@ export function mergePersistedState(
       : {}),
     ...(existing.urlRules !== undefined || incoming.urlRules !== undefined
       ? { urlRules: mergeUrlRules(existing.urlRules, incoming.urlRules) }
+      : {}),
+    ...(existing.textRules !== undefined || incoming.textRules !== undefined
+      ? { textRules: mergeTextRules(existing.textRules, incoming.textRules) }
       : {}),
     ...((existing.memory !== undefined || incoming.memory !== undefined)
       ? {

@@ -25,6 +25,7 @@ import { canonicalKey } from './keys.js';
 import { ToolKnowledge } from './tools.js';
 import { intentMappings } from './intent.js';
 import { PromptUrlRules, promptUrl, type PromptUrl } from './promptUrls.js';
+import { PromptTextRules, promptText, type PromptText } from './promptText.js';
 import type { MemorySnapshot, PersistedState } from './persistence.js';
 import type { SpeculateOptions, StatsReport, ToolResult } from './types.js';
 
@@ -131,6 +132,10 @@ export class Speculator {
   private readonly urlRules: PromptUrlRules;
   /** The link in the prompt just submitted, until the turn's first call. */
   private pendingUrl: PromptUrl | null = null;
+  /** Learned prompt-words-to-first-read rules (promptText.ts). */
+  private readonly textRules: PromptTextRules;
+  /** The spans of the prompt just submitted, until the turn's first call. */
+  private pendingText: PromptText | null = null;
 
   constructor(options: Partial<SpeculateOptions> = {}, opts: { now?: () => number } = {}) {
     this.options = { ...DEFAULT_OPTIONS, ...options };
@@ -162,6 +167,7 @@ export class Speculator {
     });
     this.latency = new LatencyModel({ now });
     this.urlRules = new PromptUrlRules({ now });
+    this.textRules = new PromptTextRules({ now });
     this.calibration = new CandidateCalibrator({ now });
     this.predictor = new Predictor({
       maxPerTrigger: this.options.maxPredictionsPerTrigger,
@@ -418,6 +424,9 @@ export class Speculator {
       const url = this.pendingUrl;
       this.pendingUrl = null;
       if (url && isReadOnly) this.urlRules.observe(url, server, tool, args);
+      const text = this.pendingText;
+      this.pendingText = null;
+      if (text) this.textRules.observe(text, server, tool, args, isReadOnly);
       if (isReadOnly) {
         // §13.15: the session's first few reads per server become opener
         // candidates for the NEXT session's start-time prefetch.
@@ -455,13 +464,19 @@ export class Speculator {
   prompt(text: string, cwd: string, io: SpeculationIo): number {
     if (!this.enabled) return 0;
     const matches: Array<{ server: string; tool: string; args: Record<string, unknown>; ruleId: string }> = [];
+    // The last turn ended without an MCP call: what its prompt predicted was wrong.
+    if (this.pendingText) this.textRules.unanswered(this.pendingText);
     this.pendingUrl = promptUrl(text);
+    this.pendingText = promptText(text);
+    const usable = (learned: { server: string; tool: string; args: Record<string, unknown> }): boolean =>
+      this.tools.eligibility(learned.server, learned.tool).eligible &&
+      this.tools.hasShape(learned.server, learned.tool, Object.keys(learned.args));
     if (this.pendingUrl) {
-      for (const learned of this.urlRules.predict(this.pendingUrl)) {
-        if (!this.tools.eligibility(learned.server, learned.tool).eligible) continue;
-        if (!this.tools.hasShape(learned.server, learned.tool, Object.keys(learned.args))) continue;
-        matches.push(learned);
-      }
+      for (const learned of this.urlRules.predict(this.pendingUrl)) if (usable(learned)) matches.push(learned);
+    }
+    // A link names its read more precisely than the words around it.
+    if (matches.length === 0 && this.pendingText) {
+      for (const learned of this.textRules.predict(this.pendingText)) if (usable(learned)) matches.push(learned);
     }
     for (const mapping of intentMappings(text, cwd)) {
       for (const server of this.tools.servers()) {
@@ -577,11 +592,13 @@ export class Speculator {
     this.started.clear();
     this.openerSlots.clear();
     this.pendingUrl = null;
+    if (this.pendingText) this.textRules.unanswered(this.pendingText);
+    this.pendingText = null;
   }
 
   /** Changes whenever anything worth saving changed (§13.6 dirty gate). */
   get revision(): string {
-    return `${this.learner.revision}:${this.metrics.feedbackRevision}:${this.latency.revision}:${this.calibration.revision}:${this.tools.revision}:${this.urlRules.revision}`;
+    return `${this.learner.revision}:${this.metrics.feedbackRevision}:${this.latency.revision}:${this.calibration.revision}:${this.tools.revision}:${this.urlRules.revision}:${this.textRules.revision}`;
   }
 
   importMemory(state: PersistedState | null): void {
@@ -592,6 +609,7 @@ export class Speculator {
     this.calibration.importState(state.candidateFeedback);
     this.tools.importState(state.tools);
     this.urlRules.importState(state.urlRules);
+    this.textRules.importState(state.textRules);
   }
 
   exportMemory(): MemorySnapshot {
@@ -602,6 +620,7 @@ export class Speculator {
       candidateFeedback: this.calibration.exportState(),
       tools: this.tools.exportState(),
       urlRules: this.urlRules.exportState(),
+      textRules: this.textRules.exportState(),
     };
   }
 

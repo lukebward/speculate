@@ -16,6 +16,7 @@ import {
   type SpeculationIo,
 } from '../src/speculator.js';
 import { canonicalKey } from '../src/keys.js';
+import { MemoryCodec } from '../src/persistence.js';
 import type { SpeculateOptions, ToolResult } from '../src/types.js';
 import type { UsageCounters } from '../src/metrics.js';
 
@@ -559,6 +560,34 @@ describe('prompt', () => {
     expect(h.spec.prompt('Look at https://github.com/acme/api/issues/7', '/w', h.io)).toBe(0);
     expect(h.spec.prompt('See:\n```\nhttps://github.com/acme/api/pull/9\n```', '/w', h.io)).toBe(0);
     expect(h.spec.prompt('review https://github.com/acme/api/pull/9', '/w', h.io)).toBe(1);
+  });
+
+  it('learns which words of a prompt with no link fill the first read, and survives a save', async () => {
+    const h = harness();
+    const ask = (topic: string) => `search the team wiki for '${topic}' and summarize the top page`;
+    expect(await turn(h, ask('onboarding'), 'wiki_search', { query: 'onboarding', limit: 5 }, 'wiki')).toBe(0);
+    expect(await turn(h, ask('roadmap'), 'wiki_search', { query: 'roadmap', limit: 5 }, 'wiki')).toBe(0);
+    const next = harness();
+    const codec = new MemoryCodec(() => 1_000_000);
+    next.spec.importMemory(codec.load(JSON.parse(JSON.stringify(codec.encode(h.spec.exportMemory(), null)))));
+    expect(next.spec.prompt(ask('pricing'), '/w', next.io)).toBe(1);
+    await settle();
+    expect(next.io.calls.map((c) => [c.server, c.tool, c.args])).toEqual([['wiki', 'wiki_search', { query: 'pricing', limit: 5 }]]);
+    // Other words around a quoted phrase are another kind of prompt.
+    expect(next.spec.prompt("translate 'pricing' into French", '/w', next.io)).toBe(0);
+  });
+
+  it('counts a turn with no MCP call as a miss for the words that predicted one', async () => {
+    const h = harness();
+    const ask = (topic: string) => `search the team wiki for '${topic}' and summarize the top page`;
+    await turn(h, ask('a1'), 'wiki_search', { query: 'a1' }, 'wiki');
+    await turn(h, ask('b2'), 'wiki_search', { query: 'b2' }, 'wiki');
+    expect(h.spec.prompt(ask('c3'), '/w', h.io)).toBe(1);
+    h.spec.close(); // the model answered without a call
+    expect(h.spec.prompt(ask('d4'), '/w', h.io)).toBe(1);
+    h.spec.close();
+    // Wrong twice running: it rests until a prompt confirms it again.
+    expect(h.spec.prompt(ask('e5'), '/w', h.io)).toBe(0);
   });
 });
 
