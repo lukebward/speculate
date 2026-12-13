@@ -24,6 +24,7 @@ import { morphologicalPairs } from './priming.js';
 import { canonicalKey } from './keys.js';
 import { ToolKnowledge } from './tools.js';
 import { intentMappings } from './intent.js';
+import { PromptUrlRules, promptUrl, type PromptUrl } from './promptUrls.js';
 import type { MemorySnapshot, PersistedState } from './persistence.js';
 import type { SpeculateOptions, StatsReport, ToolResult } from './types.js';
 
@@ -126,6 +127,10 @@ export class Speculator {
   private bypassedClaims = 0;
   /** Set once speculation has stopped itself; it stays stopped. */
   private haltReason: string | null = null;
+  /** Learned link-to-first-read rules (promptUrls.ts). */
+  private readonly urlRules: PromptUrlRules;
+  /** The link in the prompt just submitted, until the turn's first call. */
+  private pendingUrl: PromptUrl | null = null;
 
   constructor(options: Partial<SpeculateOptions> = {}, opts: { now?: () => number } = {}) {
     this.options = { ...DEFAULT_OPTIONS, ...options };
@@ -156,6 +161,7 @@ export class Speculator {
       maxPredictionsPerTrigger: this.options.maxPredictionsPerTrigger,
     });
     this.latency = new LatencyModel({ now });
+    this.urlRules = new PromptUrlRules({ now });
     this.calibration = new CandidateCalibrator({ now });
     this.predictor = new Predictor({
       maxPerTrigger: this.options.maxPredictionsPerTrigger,
@@ -407,6 +413,11 @@ export class Speculator {
     // §5.5: off means off. A disabled mod learns nothing and stores nothing.
     if (!this.enabled) return;
     try {
+      // The turn's first call settles what the prompt's link meant. Only a
+      // read teaches a rule; anything else just ends the wait.
+      const url = this.pendingUrl;
+      this.pendingUrl = null;
+      if (url && isReadOnly) this.urlRules.observe(url, server, tool, args);
       if (isReadOnly) {
         // §13.15: the session's first few reads per server become opener
         // candidates for the NEXT session's start-time prefetch.
@@ -444,6 +455,14 @@ export class Speculator {
   prompt(text: string, cwd: string, io: SpeculationIo): number {
     if (!this.enabled) return 0;
     const matches: Array<{ server: string; tool: string; args: Record<string, unknown>; ruleId: string }> = [];
+    this.pendingUrl = promptUrl(text);
+    if (this.pendingUrl) {
+      for (const learned of this.urlRules.predict(this.pendingUrl)) {
+        if (!this.tools.eligibility(learned.server, learned.tool).eligible) continue;
+        if (!this.tools.hasShape(learned.server, learned.tool, Object.keys(learned.args))) continue;
+        matches.push(learned);
+      }
+    }
     for (const mapping of intentMappings(text, cwd)) {
       for (const server of this.tools.servers()) {
         if (!this.tools.eligibility(server, mapping.tool).eligible) continue;
@@ -557,11 +576,12 @@ export class Speculator {
     // new conversation: its openers fire again and its first reads count.
     this.started.clear();
     this.openerSlots.clear();
+    this.pendingUrl = null;
   }
 
   /** Changes whenever anything worth saving changed (§13.6 dirty gate). */
   get revision(): string {
-    return `${this.learner.revision}:${this.metrics.feedbackRevision}:${this.latency.revision}:${this.calibration.revision}:${this.tools.revision}`;
+    return `${this.learner.revision}:${this.metrics.feedbackRevision}:${this.latency.revision}:${this.calibration.revision}:${this.tools.revision}:${this.urlRules.revision}`;
   }
 
   importMemory(state: PersistedState | null): void {
@@ -571,6 +591,7 @@ export class Speculator {
     this.latency.importState(state.latency);
     this.calibration.importState(state.candidateFeedback);
     this.tools.importState(state.tools);
+    this.urlRules.importState(state.urlRules);
   }
 
   exportMemory(): MemorySnapshot {
@@ -580,6 +601,7 @@ export class Speculator {
       latency: this.latency.exportState(),
       candidateFeedback: this.calibration.exportState(),
       tools: this.tools.exportState(),
+      urlRules: this.urlRules.exportState(),
     };
   }
 

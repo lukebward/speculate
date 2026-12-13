@@ -486,19 +486,36 @@ describe('prompt', () => {
   const PR = 'review https://github.com/acme/api/pull/7';
   const PR_ARGS = { owner: 'acme', repo: 'api', pull_number: 7 };
 
-  it('admits an intent only for a known eligible tool with a matching arg shape', async () => {
+  /** One turn: a prompt, then the model's first call, a real read of `tool`. */
+  async function turn(h: ReturnType<typeof harness>, prompt: string, tool: string, args: Record<string, unknown>, server = S) {
+    const submitted = h.spec.prompt(prompt, '/w', h.io);
+    await settle();
+    await h.real(tool, args, {}, server);
+    h.spec.close();
+    return submitted;
+  }
+
+  it('learns what a link in the prompt means from the first read, on any server', async () => {
     const h = harness();
-    expect(h.spec.prompt(PR, '/w', h.io)).toBe(0); // tool unknown
-
-    h.spec.observe(S, 'get_pull_request', { owner: 'x', repo: 'y' }, h.outcome(text({})), h.io);
-    expect(h.spec.prompt(PR, '/w', h.io)).toBe(0); // shape mismatch
-
-    h.spec.observe(S, 'get_pull_request', { owner: 'x', repo: 'y', pull_number: 1 }, h.outcome(text({})), h.io);
-    await settle();
+    // Nothing is known about this host up front: the first two prompts teach it.
+    expect(await turn(h, 'review https://github.com/acme/api/pull/7', 'get_pull_request', PR_ARGS)).toBe(0);
+    expect(await turn(h, 'review https://github.com/acme/web/pull/12', 'get_pull_request',
+      { owner: 'acme', repo: 'web', pull_number: 12 })).toBe(0);
     h.io.calls.length = 0;
-    expect(h.spec.prompt(PR, '/w', h.io)).toBe(1);
+    expect(h.spec.prompt('Can you review https://github.com/other/thing/pull/9 and check for races?', '/w', h.io)).toBe(1);
     await settle();
-    expect(h.io.calls.map((c) => [c.server, c.tool, c.args])).toEqual([[S, 'get_pull_request', PR_ARGS]]);
+    expect(h.io.calls.map((c) => [c.server, c.tool, c.args])).toEqual([
+      [S, 'get_pull_request', { owner: 'other', repo: 'thing', pull_number: 9 }],
+    ]);
+
+    // The same works for a tracker this code has never heard of.
+    const key = (id: string) => ({ issueId: id, includeComments: true });
+    await turn(h, 'what is https://tracker.example/acme/issue/ENG-41 about?', 'get_ticket', key('ENG-41'), 'tracker');
+    await turn(h, 'summarize https://tracker.example/acme/issue/ENG-52', 'get_ticket', key('ENG-52'), 'tracker');
+    h.io.calls.length = 0;
+    expect(h.spec.prompt('status of https://tracker.example/acme/issue/OPS-7?', '/w', h.io)).toBe(1);
+    await settle();
+    expect(h.io.calls.map((c) => [c.server, c.tool, c.args])).toEqual([['tracker', 'get_ticket', key('OPS-7')]]);
   });
 
   it('refuses a mapping onto a tool recorded as not read-only', () => {
@@ -530,40 +547,18 @@ describe('prompt', () => {
     expect(h.spec.prompt('what is a pull request?', '/w', h.io)).toBe(0);
   });
 
-  it('matches a GitHub PR or issue URL embedded in a natural prompt, and declines ambiguous ones', async () => {
+  it('declines several links, a link of an unlearned shape, and links inside code blocks', async () => {
     const h = harness();
-    h.spec.observe(S, 'get_pull_request', { owner: 'x', repo: 'y', pull_number: 1 }, h.outcome(text({})), h.io);
-    h.spec.observe(S, 'get_issue', { owner: 'x', repo: 'y', issue_number: 1 }, h.outcome(text({})), h.io);
-    await settle();
-    h.io.calls.length = 0;
-
-    expect(h.spec.prompt('Can you review https://github.com/acme/api/pull/9 and check for races?', '/w', h.io)).toBe(1);
-    await settle();
-    expect(h.io.calls.at(-1)).toMatchObject({
-      server: S,
-      tool: 'get_pull_request',
-      args: { owner: 'acme', repo: 'api', pull_number: 9 },
-    });
-
-    h.io.calls.length = 0;
-    expect(h.spec.prompt('Summarize https://github.com/acme/api/issues/42 and propose a fix.', '/w', h.io)).toBe(1);
-    await settle();
-    expect(h.io.calls.at(-1)).toMatchObject({
-      server: S,
-      tool: 'get_issue',
-      args: { owner: 'acme', repo: 'api', issue_number: 42 },
-    });
-
-    // Multiple URLs, sub-resource paths, and fenced code blocks are declined.
+    await turn(h, 'review https://github.com/acme/api/pull/7', 'get_pull_request', PR_ARGS);
+    await turn(h, 'review https://github.com/acme/api/pull/8', 'get_pull_request', { ...PR_ARGS, pull_number: 8 });
     expect(
-      h.spec.prompt(
-        'Compare https://github.com/acme/api/pull/7 and https://github.com/acme/api/pull/8',
-        '/w',
-        h.io,
-      ),
+      h.spec.prompt('Compare https://github.com/acme/api/pull/7 and https://github.com/acme/api/pull/8', '/w', h.io),
     ).toBe(0);
+    // `/commits` makes it a different path shape, and `issues` a different literal.
     expect(h.spec.prompt('Look at https://github.com/acme/api/pull/7/commits', '/w', h.io)).toBe(0);
-    expect(h.spec.prompt('See:\n```\nhttps://github.com/acme/api/issues/42\n```', '/w', h.io)).toBe(0);
+    expect(h.spec.prompt('Look at https://github.com/acme/api/issues/7', '/w', h.io)).toBe(0);
+    expect(h.spec.prompt('See:\n```\nhttps://github.com/acme/api/pull/9\n```', '/w', h.io)).toBe(0);
+    expect(h.spec.prompt('review https://github.com/acme/api/pull/9', '/w', h.io)).toBe(1);
   });
 });
 
