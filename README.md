@@ -68,7 +68,7 @@ Measured in Claude Code (`v1.3.0`, 171 sessions across 15 workflows + adversaria
 
 ## How it works
 
-1. **Learns locally** — records recurring read-only MCP call sequences, and how a prompt's links and wording map to its first call, directly from your sessions.
+1. **Learns locally (no LLM or hardcoded rules)** — runs a lightweight, deterministic **statistical transition & template learner** in-process (sub-millisecond). A per-server Markov/bigram model (with bounded 3-call context and time-decayed evidence) learns which reads follow which and how their arguments derive from prior args or JSON/text results, while a prompt rule learner maps URL shapes and prompt spans (quoted text, `a/b` pairs, numbers) to a turn's first read. Online hit-rate calibration (≥30% probability floor) and learned tool latency gate every prediction, automatically muting rules that miss.
 2. **Prefetches while Claude thinks** — starts likely first and follow-up reads over Claude Code's existing MCP connections.
 3. **Serves exact matches only** — returns prefetched results immediately (or joins an in-flight call); everything else runs normally.
 
