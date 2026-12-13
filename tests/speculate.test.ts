@@ -292,8 +292,14 @@ test('what one session learned starts the next one', { timeoutMs: 20_000 }, asyn
 test('a prompt naming a pull request prefetches it before the model asks', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, upstream } = world(on)
   await startSession($, clock)
-  // One real call teaches Speculate the tool is a read and its argument shape.
-  await call($, clock, 'mcp__gh__get_pull_request', { owner: 'acme', repo: 'api', pull_number: 3 })
+  // Two prompts with a link, each followed by the read it named, teach what
+  // such a link means. Nothing about this host or tool is built in.
+  for (const n of [3, 5]) {
+    const taught = $.prompt.submit({ text: `Review https://github.com/acme/api/pull/${n}` } as never)
+    await clock.advance(1_000)
+    await taught
+    await call($, clock, 'mcp__gh__get_pull_request', { owner: 'acme', repo: 'api', pull_number: n })
+  }
 
   upstream.length = 0
   const submitted = $.prompt.submit({ text: 'Review https://github.com/acme/api/pull/7' } as never)
@@ -338,7 +344,12 @@ test('/speculate tells the user which tools need /permissions when predictions a
 test('marks string-result MCP reads as servable and serves them from prefetch', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, upstream } = world(on, { stringResult: true })
   await startSession($, clock)
-  await call($, clock, 'mcp__gh__get_pull_request', { owner: 'acme', repo: 'api', pull_number: 3 })
+  for (const n of [3, 5]) {
+    const taught = $.prompt.submit({ text: `Review https://github.com/acme/api/pull/${n} please` } as never)
+    await clock.advance(1_000)
+    await taught
+    await call($, clock, 'mcp__gh__get_pull_request', { owner: 'acme', repo: 'api', pull_number: n })
+  }
 
   upstream.length = 0
   const submitted = $.prompt.submit({ text: 'Review https://github.com/acme/api/pull/7 please' } as never)
