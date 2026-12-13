@@ -23,8 +23,9 @@
  * the others collect misses; equally evidenced readings that disagree on a
  * prompt fire nothing. A rule that matched a prompt whose first call was
  * something else, or that ended without any call, counts a miss. It fires
- * only while it has been right more often than wrong and not wrong on the prompt
- * running; it keeps learning while it rests, so a confirmation revives it.
+ * only while it has been right more often than wrong and was not wrong on the
+ * last prompt it matched; it keeps learning while it rests, so a confirmation
+ * revives it.
  * Arguments the model paraphrases never repeat a source, so their rules never
  * reach two observations.
  */
